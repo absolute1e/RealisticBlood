@@ -34,6 +34,31 @@ local function say(text) if RB.debug() then print("[RB] BODY " .. text) end end
 
 ---------------------------------------------------------------- where the puddle begins
 
+-- A body that hangs over the edge of an upper floor still lies on that floor, as long as its middle is not further out than this. The game counts it to the upper floor too.
+local HANGS = 0.5
+local INSIDE = 0.12         -- how far from the edge its blood comes out
+
+-- The place on this floor that is nearest to a point in the air beside it, nil if there is none within reach.
+local function edgeOf(x, y, z)
+    local best, bx, by = HANGS, nil, nil
+    local tx, ty = floor(x), floor(y)
+    local home = RB.tile(tx, ty, z)
+    for dy = -1, 1 do
+        for dx = -1, 1 do
+            local tile = RB.tile(tx + dx, ty + dy, z)
+            if tile.solid and not tile.stairs and not RB.blocked(home, tile) then
+                local px, py = max(tile.x, min(tile.x + 1, x)), max(tile.y, min(tile.y + 1, y))
+                local far = sqrt((px - x) ^ 2 + (py - y) ^ 2)
+                if far < best then
+                    best = far
+                    bx, by = max(tile.x + INSIDE, min(tile.x + 1 - INSIDE, x)), max(tile.y + INSIDE, min(tile.y + 1 - INSIDE, y))
+                end
+            end
+        end
+    end
+    return bx, by
+end
+
 -- Takes the point back towards the middle of the body until it is on a floor that can be reached from there: not in the air beside an
 -- edge, not behind a wall. Returns nil if there is no floor at all.
 local function onFloor(x, y, z, bx, by)
@@ -42,6 +67,8 @@ local function onFloor(x, y, z, bx, by)
         -- the middle of the body hangs over an edge
         local under = RB.tile(floor(x), floor(y), z)
         if under.solid or under.water then return x, y, z end
+        local ex, ey = edgeOf(bx, by, z)
+        if ex then return ex, ey, z end
         under = RB.groundBelow(x, y, z)
         if not under then return nil end
         return x, y, under.z
@@ -68,8 +95,9 @@ local function placeOf(d)
     local z = d.seen.z and floor(d.seen.z + 0.06) or floor(d.chr:getZ() + 0.01)
     local tile = RB.tile(floor(x), floor(y), z)
     if not tile.solid and not tile.water then
-        -- it fell over an edge, and the game still counts it to the floor above
-        local under = RB.groundBelow(x, y, z)
+        -- it hangs over the edge, or it fell down there and the game still counts it to the floor above
+        local fell = d.seen.z and d.seen.z < z - 0.1
+        local under = (fell or not edgeOf(x, y, z)) and RB.groundBelow(x, y, z)
         if under then z = under.z end
     end
     return x, y, z
