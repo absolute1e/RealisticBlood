@@ -411,7 +411,12 @@ local function addPart(list, tile, axis, u0, u1, low, high, above, late, hole)
     cutBox(shape, tilePart, u0, u1, low * METRES, high * METRES)
     if tilePart.n < 3 then return end
     local from = #list
-    addStrips(list, tilePart, sign, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, WALL_STRIP, above)
+    -- What covers a place on a wall in the picture stands further in front of it the higher the place is: at the height z a body that lies there is 4z nearer to the
+    -- camera. So only blood near the floor has to be cut into strips; higher up one piece is enough, and each piece costs a draw call.
+    local lowest = 99999999
+    for i = 1, tilePart.n do lowest = min(lowest, tilePart.q[i]) end
+    local strip = max(WALL_STRIP, 3.5 * (lowest / METRES - tile.z))
+    addStrips(list, tilePart, sign, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, strip, above)
     for i = from + 1, #list do list[i].axis, list[i].late, list[i].hole = axis, late, hole end
 end
 
