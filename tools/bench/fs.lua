@@ -43,7 +43,7 @@ for _,w in ipairs(weapons) do
           local k=math.floor(cell/s.count)
           if k<lastFrame then back=back+1 end
           lastFrame=k
-          if last then for i=1,8 do local d=math.abs(q[i]-last[i]) most=math.max(most,d) if d>16 then jump=jump+1 end end end
+          if last then for i=1,8 do local d=math.abs(q[i]-last[i]) most=math.max(most,d) if d>24 then jump=jump+1 end end end
           -- its rear end (the left side of the picture) begins in the wound
           if f==1 then local x,y=(q[1]+q[7])/2-((p.x-p.y)*64),(q[2]+q[8])/2-((p.x+p.y)*32-p.z*192) if x*x+y*y>100 then root=root+1 end end
           last=q

@@ -726,120 +726,49 @@ local function drawPuff(p, pi)
     if k < 15 then drawTurned(sheet, p.look + (k + 1) * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * part, 0.06) end
 end
 
+local STRETCHED, TORN = 0.24, 0.36   -- seconds until a thread is at its full length and until it tears
 local FALL = RB.Path.FALL
-local SLOWING = 4                    -- how fast blood in the air loses speed
-local FAR_AT = 1 / (1 - exp(-SLOWING * 0.4))
-local TEARING = 0.15                 -- seconds a neck takes to tear
-local LEFT = 0.26                    -- length of a drop, as a part of the string it came from
+local SLOWING = 5                    -- how fast it loses speed
+local TURNING, PI = 3.2, math.pi     -- radians a second
+
+-- A thread leaves the wound, flies on, slower and slower, and is pulled down in an arc. It turns the way it flies.
+local function drawThread(t, pi)
+    local age = RB.now - t.born
+    if age < 0 or age >= t.life then return end
+    local light = RB.light(t.home, pi)
+    if not light.seen then return end
+    local frame
+    if age < STRETCHED then
+        local left = 1 - age / STRETCHED
+        frame = 5.9 * (1 - left * left)
+    elseif age < TORN then frame = 6
+    else frame = 6 + 9.9 * (age - TORN) / (t.life - TORN) end
+    local slowed = exp(-SLOWING * age)
+    local far = t.push * (1 - slowed)
+    local drop = FALL * age * age * 192
+    if t.low then drop = min(drop, max(0, t.z - t.home.z) * 192) end
+    local c, s = cos(t.angle), sin(t.angle)
+    -- pixels a second along the way it was thrown, and down
+    local along = t.push * SLOWING * slowed + 40
+    local angle = t.angle
+    if not t.low then
+        -- One that was thrown up would turn over in a frame or two at the top of its arc, as if another string took its place. No faster than most turn.
+        local turn = atan2(s * along + 2 * FALL * age * 192 * 0.6, c * along) - angle
+        if turn > PI then turn = turn - 2 * PI elseif turn < -PI then turn = turn + 2 * PI end
+        angle = angle + max(-TURNING * age, min(TURNING * age, turn))
+    end
+    local half = t.length / 2
+    -- its rear end starts in the wound
+    local c2, s2 = cos(angle), sin(angle)
+    local cx = (t.x - t.y) * 64 + c * far + c2 * half
+    local cy = (t.x + t.y) * 32 - t.z * 192 + s * far + drop + s2 * half
+    drawTurned(t.sheet, t.look + floor(frame) * t.sheet.count, t.x, t.y, t.z - drop / 192, cx, cy, half * 1.08, (t.long and half * 0.54 or half * 0.56) * t.wide, angle, t.flip,
+        AIR[1] * light.r * t.dark, AIR[2] * light.g, AIR[3] * light.b, 1, 0.08)
+end
 
 local function smooth(x)
     x = max(0, min(1, x))
     return x * x * (3 - 2 * x)
-end
-
--- Where the parts of a string are now, from its tip to the wound; places on the map in pixels. The first index is 0.
-local X, Y, NX, NY, TORN, TORN_AT, DOWN = {}, {}, {}, {}, {}, {}, {}     -- TORN_AT: seconds since it is torn
-
--- Way of a part of a string that left the wound `age` seconds ago: along its direction and down, in pixels.
-local function flown(reach, age, t)
-    if age <= 0 then return 0, 0 end
-    local drop = FALL * age * age * 192
-    if t.low then drop = min(drop, max(0, t.z - t.home.z) * 192) end
-    return reach * (1 - exp(-SLOWING * age)) * FAR_AT, drop
-end
-
--- A picture between two points, each with its normal and half width.
-local function drawStrip(t, u0, v0, u1, v1, ax, ay, anx, any, aw, bx, by, bnx, bny, bw, down, r, g, b, alpha)
-    anchor:render(carrier, t.x + 0.08, t.y + 0.08, t.z - down / 192, IsoDirections.N, 0, 0, clear, false)
-    Meter.quads = Meter.quads + 1
-    ax, ay, bx, by = ax + shiftX, ay + shiftY, bx + shiftX, by + shiftY
-    getRenderer():renderPoly(sheets.strand.texture, ax + anx * aw, ay + any * aw, bx + bnx * bw, by + bny * bw, bx - bnx * bw, by - bny * bw, ax - anx * aw, ay - any * aw,
-        r, g, b, alpha, u0, v0, u1, v0, u1, v1, u0, v1)
-end
-
-local function drawThread(t, pi)
-    local age = RB.now - t.born
-    if age <= 0 or age >= t.life then return end
-    local light = RB.light(t.home, pi)
-    if not light.seen or not Shapes.texture(sheets.strand) then return end
-    local r, g, b = AIR[1] * light.r * t.dark, AIR[2] * light.g, AIR[3] * light.b
-    local x0, y0 = (t.x - t.y) * 64, (t.x + t.y) * 32 - t.z * 192
-    local sheet = sheets.strand
-    local u, v = (t.look % sheet.across) * sheet.du, floor(t.look / sheet.across) * sheet.dv
-    -- thin blood must not get lost between the pixels when the camera is far away
-    local seen = max(1, zoomNow * 0.8)
-    if not t.long then
-        local far, down = flown(t.reach, age, t)
-        -- it draws together to a drop while it flies
-        local near, down2 = flown(t.reach * 0.92, age - t.flow * (1 - 0.6 * smooth((age - 0.1) / 0.3)), t)
-        local hx, hy, bx, by = x0 + t.c * far, y0 + t.s * far + down, x0 + t.c * near, y0 + t.s * near + down2
-        local dx, dy = hx - bx, hy - by
-        local length = sqrt(dx * dx + dy * dy)
-        -- It points the way it flies. Its own two ends do not tell: at the top of an arc they are in the same place.
-        local speed = t.reach * SLOWING * exp(-SLOWING * age) * FAR_AT
-        dx, dy = t.c * speed, t.s * speed + (t.low and 0 or 2 * FALL * age * 192)
-        local fast = max(0.1, sqrt(dx * dx + dy * dy))
-        dx, dy = dx / fast, dy / fast
-        local gone = smooth((t.life - age) / 0.12)
-        local size = min(gone, 0.4 + age / 0.05)
-        if size <= 0 then return end
-        length = length * gone
-        bx, by = hx - dx * length, hy - dy * length
-        -- it is never shorter than a drop, and the picture has an empty border
-        local more = (max(0, 3.2 - length / 2) + 1) * gone
-        local w = t.wide * 0.8 * size * seen * t.flip
-        drawStrip(t, u, v, u + sheet.du, v + sheet.dv, bx - dx * more, by - dy * more, -dy, dx, w, hx + dx * more, hy + dy * more, -dy, dx, w, down, r, g, b, 1)
-        return
-    end
-    local n, nodes = t.n, t.nodes
-    for i = 0, n do
-        local node = nodes[i]
-        local far, down = flown(node.reach, age - node.at, t)
-        X[i], Y[i], DOWN[i] = x0 + node.c * far, y0 + node.s * far + down, down
-        TORN_AT[i] = i == n and age - t.flow - 0.1 or age - node.tear - TEARING
-        -- its end leaves the wound at last, and then it is thin there too
-        TORN[i] = i == n and smooth((age - t.flow) / 0.1) or i == 0 and 0.55 + 0.45 * smooth((age - node.tear) / TEARING) or smooth((age - node.tear) / TEARING)
-    end
-    for i = 0, n do
-        local p, q = max(0, i - 1), min(n, i + 1)
-        local dx, dy = X[p] - X[q], Y[p] - Y[q]
-        local length = sqrt(dx * dx + dy * dy)
-        if length > 0.05 then dx, dy = dx / length, dy / length else dx, dy = nodes[i].c, nodes[i].s end
-        NX[i], NY[i] = -dy, dx
-    end
-    -- of the strip only the middle is used, its ends are soft
-    local u0, u1, v1 = u + sheet.du * 0.35, u + sheet.du * 0.65, v + sheet.dv
-    for i = 1, n - 1, 2 do
-        local bead = nodes[i]
-        local size = smooth((t.fall - (age - bead.at)) / 0.14) * seen
-        if size > 0 and age > nodes[i - 1].at then
-            local w = bead.wide * 0.8 * size * (1 + 0.25 * min(TORN[i - 1], TORN[i + 1]))
-            local free = TORN[i - 1] >= 1 and TORN[i + 1] >= 1
-            if free then
-                -- a drop of its own: one picture, with soft ends
-                local ax, ay = X[i] + (X[i - 1] - X[i]) * LEFT, Y[i] + (Y[i - 1] - Y[i]) * LEFT
-                local bx, by = X[i] + (X[i + 1] - X[i]) * LEFT, Y[i] + (Y[i + 1] - Y[i]) * LEFT
-                local dx, dy = ax - bx, ay - by
-                local length = max(0.1, sqrt(dx * dx + dy * dy))
-                dx, dy = dx / length, dy / length
-                -- it gets round in a moment
-                local since = min(TORN_AT[i - 1], TORN_AT[i + 1])
-                local round = smooth(since / 0.12)
-                local more = max(0, w * 1.1 - length / 2) * round
-                local half = w * (0.62 + 0.1 * round)
-                drawStrip(t, u + 2 * sheet.du, v, u + 3 * sheet.du, v1, ax + dx * more, ay + dy * more, -dy, dx, half, bx - dx * more, by - dy * more, -dy, dx, half, DOWN[i], r, g, b, 1)
-            end
-            for k = i - 1, free and -1 or i + 1, 2 do
-                -- a torn neck draws back into its bead
-                local q = TORN[k]
-                local back = (1 - LEFT) * smooth(((k == 0 and max(0, (q - 0.55) / 0.45) or q) - 0.25) / 0.75)
-                local ex, ey = X[k] + (X[i] - X[k]) * back, Y[k] + (Y[i] - Y[k]) * back
-                if abs(ex - X[i]) + abs(ey - Y[i]) > 0.1 then
-                    drawStrip(t, u0, v, u1, v1, ex, ey, NX[k], NY[k], nodes[k].wide * 0.8 * (1 - q) * (1 - q) * size, X[i], Y[i], NX[i], NY[i], w, DOWN[i], r, g, b, 1)
-                end
-            end
-        end
-    end
 end
 
 local function drawDrop(d, pi)

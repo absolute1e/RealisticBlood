@@ -75,52 +75,19 @@ end
 -- Threads and drops of a wound at the floor stay low.
 local low = false
 
---
--- A string is not a picture but a line of blood: every part of it left the wound at its own moment, a little to the side of the one before, and
--- flies on by itself. So it bends while it flies. Parts of it are thick (beads) and between them it is thin (necks); there it tears in the end,
--- and the beads go on as drops from where they are. All of that is decided here, RB_Render only works out where the parts are.
--- p.nodes: from its tip, which left first, to its end in the wound: neck, bead, neck, bead ... neck. A short splash has none.
 local function thread(x, y, z, wx, wy, wz, length, long, delay)
     if left <= 0 then return end
     local p = Drops.particle("thread")
     if not p then return end
     left = left - 1
     local sx, sy = (wx - wy) * 64, (wx + wy) * 32 - wz * 192
+    local s = long and Shapes.sheets.long or Shapes.sheets.thread
     -- a string that comes towards the camera or goes away from it looks shorter
     local seen = min(1, sqrt(sx * sx + sy * sy) / 85)
-    p.x, p.y, p.z, p.long, p.dark = x, y, z, long, RB.rnd(0.8, 1.15)
-    p.home, p.low, p.born = home, low, RB.now + (delay or 0) + RB.rnd(0, 0.03)
-    -- how far its tip is from the wound after 0.4 seconds, in pixels
-    p.reach = length * HEAD * (0.72 + 0.28 * seen) + (long and RB.rnd(44, 62) or RB.rnd(26, 56)) * (0.4 + 0.6 * RB.force()) * (0.45 + 0.55 * seen)
-    p.flow = long and RB.rnd(0.15, 0.21) or RB.rnd(0.05, 0.09)           -- how long it runs out of the wound
-    -- a part of it that is this old is down, or so far from the others that it is not seen any more
-    p.fall = max(0.3, min(0.55, sqrt(max(0, z - home.z) / Path.FALL)))
-    p.life = p.flow + p.fall
-    local angle = atan2(sy, sx)
-    p.c, p.s = cos(angle), sin(angle)
-    if not long then
-        p.look, p.flip, p.wide = 4 + ZombRand(12), RB.chance(0.5) and 1 or -1, RB.rnd(2.2, 3.4)
-        return
-    end
-    local beads = 3
-    local n = beads * 2
-    local bend, waves, phase = RB.rnd(0.24, 0.46) * (RB.chance(0.5) and 1 or -1), RB.rnd(2.6, 4.8), RB.rnd(0, 2 * PI)
-    local thick = RB.rnd(0.85, 1.25)
-    p.look, p.n = ZombRand(2), n
-    p.nodes = p.nodes or {}
-    for i = 0, n do
-        local k = i / n
-        if i > 0 and i < n then k = k + RB.rnd(-0.2, 0.2) / n end
-        local node = p.nodes[i] or {}
-        p.nodes[i] = node
-        local a = angle + bend * (math.sin(k * waves + phase) - math.sin(phase))
-        node.at, node.c, node.s = k * p.flow, cos(a), sin(a)
-        node.reach = p.reach * (1 - 0.28 * k + RB.rnd(-0.03, 0.03))
-        -- thick at the wound, thin towards the tip, with a small drop at its very end
-        local wide = (1.15 + 2.2 * k * sqrt(k)) * thick
-        if i % 2 == 1 then wide = i == 1 and max(wide * 1.2, 2.3) or wide * RB.rnd(1.05, 1.4) else wide = wide * RB.rnd(0.7, 0.9) end
-        node.wide, node.tear = wide, RB.rnd(0.27, 0.38)
-    end
+    p.x, p.y, p.z, p.angle, p.length, p.long, p.sheet = x, y, z, atan2(sy, sx), length * HEAD * (0.72 + 0.28 * seen), long, s
+    p.look, p.flip, p.wide, p.dark = Shapes.pick(s), RB.chance(0.5) and 1 or -1, RB.rnd(0.9, 1.25), RB.rnd(0.8, 1.15)
+    p.born, p.life, p.push = RB.now + (delay or 0) + RB.rnd(0, 0.03), RB.rnd(0.54, 0.62), (long and RB.rnd(44, 62) or RB.rnd(26, 56)) * (0.4 + 0.6 * RB.force()) * (0.45 + 0.55 * seen)
+    p.home, p.low = home, low
 end
 
 -- n short splashes around a direction, and longs strings: few, or they look like a tuft of hair. side and up are the half angles of the fan.
@@ -314,10 +281,7 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         if head then fan(ox, oy, z, dx, dy, tilt, RB.rnd(4, 7), 1.25 * open, 1.0 * high, 0.75, 1.15, RB.rnd(1, 2), 0.02)
         else fan(ox, oy, z, dx, dy, tilt, RB.rnd(2, 4), 0.8 * open, 0.7 * high, 0.5, 0.8, RB.rnd(1, 1.4), 0.02) end
         comeDown(x, y, z, dx, dy, reach, 0, head and 1.4 or 1, 2, 0.12 * wide, 1, head and 1 or 0.85, o.chr, behind)
-        -- a string tears into drops of its own, so fewer are thrown only for show; those that leave marks stay as they are
-        local drops = (head and 13 or 9) * amount
-        local landing = min(8, drops)
-        throw(ox, oy, z, dx, dy, max(landing, drops - 4), 0.3 * wide, 1.2, 4.2, up0, up1, 0.55, 1.2, landing)
+        throw(ox, oy, z, dx, dy, (head and 13 or 9) * amount, 0.3 * wide, 1.2, 4.2, up0, up1, 0.55, 1.2, 8)
     elseif kind == "shotgun" then
         -- All pellets together: the more of them hit, the stronger and wider.
         local near = o.near
@@ -339,9 +303,7 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         comeDown(x, y, z, dx, dy, reach, of(0.4, 5.9), of(1.2, 6.8), of(1.5, 3), 0.32 * wide, of(1, 2), 0.9 + 0.35 * near, o.chr, behind)
         local flesh = n1 and (n1 > 0.4 and 3 or 0) + (n2 > 0.4 and 3 or 0) or near > 0.4 and 3 or 0
         if flesh > 0 then throw(ox, oy, z, dx, dy, flesh, 0.9, 0.8, 2.6, 0.2 * high, 0.9 * high, 0.7, 1.2, 0, "flesh") end
-        local drops = of(8, 18) * amount
-        local landing = min(n1 and 26 or 13, drops)
-        throw(ox, oy, z, dx, dy, max(landing, drops - 12), 0.55 * wide, 1.2, 5, up0, up1, 0.6, 1.4, landing)
+        throw(ox, oy, z, dx, dy, of(8, 18) * amount, 0.55 * wide, 1.2, 5, up0, up1, 0.6, 1.4, n1 and 26 or 13)
     elseif kind == "slash" or kind == "chop" then
         -- The blood follows the edge: it leaves one after another along the arc of the swing.
         local base, side = atan2(dy, dx), o.side

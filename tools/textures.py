@@ -186,6 +186,41 @@ if want('mist'):
     sh.save()
     # the same clouds, half as large, white times their strength: they take the green out of coloured ground (RB_Render: drawPuff)
     a=np.round(sh.a*51)*5; a=np.round(a.reshape(a.shape[0]//2,2,a.shape[1]//2,2).mean((1,3))/4)*4; p=os.path.join(OUT,'RB_haze.png'); Image.fromarray(np.dstack([a]*4).astype(np.uint8)).save(p,optimize=True); print('haze',os.path.getsize(p)//1024,'KB',flush=True)
+def strand(rng,X,Y,L,x0,w0,bend,drop,branch):
+    # a curved string: many small discs, each with the time at which blood gets there
+    n=70; s=np.linspace(0,1,n); a=np.cumsum(rng.normal(size=n)*bend); a-=np.linspace(0,a[-1]*.6,n)
+    f=rng.uniform(1,2.4); a+=bend*7*np.sin(s*f*6.28+rng.uniform(0,6.28))
+    px=x0+np.cumsum(np.cos(a))*L/n; py=np.cumsum(np.sin(a))*L/n; py-=py[0]
+    w=w0*(1.15-.8*s)*np.clip(.35+s*14,0,1)*(1+.35*np.interp(s,np.linspace(0,1,12),rng.normal(size=12))); w=np.clip(w,w0*.42,None)
+    if drop: w=np.maximum(w,w0*drop*np.exp(-((s-.95)/.05)**2))
+    d=np.full(X.shape,99.); T=np.zeros(X.shape)
+    def add(xs,ys,ws,ts):
+        nonlocal d,T
+        for x,y,r,t in zip(xs,ys,ws,ts):
+            e=np.hypot(X-x,Y-y)-r; m=e<d; d=np.where(m,e,d); T=np.where(m,t,T)
+    add(px,py,w,s)
+    for _ in range(branch):
+        i=rng.integers(12,45); q=rng.uniform(.18,.36)*L; b=a[i]+rng.choice([-1,1])*rng.uniform(.5,1); m=18
+        ss=np.linspace(0,1,m); add(px[i]+np.cos(b)*q*ss,py[i]+np.sin(b+.4*ss)*q*ss,w0*(.75-.4*ss),s[i]+ss*.3)
+    return d,np.clip(T,0,1)
+for name,cw,ch,num,seed in(('thread',64,32,8,600),('long',128,64,8,700)):
+    if not want(name): continue
+    sh=Sheet(name,cw*8,ch*16); X,Y=grid(cw,ch)
+    for k in range(num):
+        for tryn in range(40):
+            rng=np.random.default_rng(seed+k+100*tryn)
+            if name=='thread': d,T=strand(rng,X,Y,rng.uniform(44,56),-cw/2+3,2.3,.045,rng.choice([0,0,1.1]),rng.integers(0,3))
+            else: d,T=strand(rng,X,Y,rng.uniform(112,140),-cw/2+4,2.7,.075,1.45,rng.integers(0,3))
+            A=smooth(.5-d/1.5); b=max(A[:4].max(),A[-4:].max(),A[:,-4:].max())
+            if b<.02: break
+        cut=np.interp(T,np.linspace(0,1,15),rng.permutation(15)/14.)  # where it tears first
+        nn=noise(rng,ch*S,cw*S,7,2)
+        for j in range(16):
+            if j<=5: t=(j+1)/6; a=A*np.clip((t*1.04-T)/.05,0,1)
+            else:
+                t=(j-5)/10.5; a=A*np.clip((cut*.75+nn*.35-t*1.12+.12+.06)/.12,0,1)
+            sh.put(*at(k,j,num,cw,ch,cw*8),a*.97,np.clip(.55+.5*np.clip((d+1.6)/1.6,0,1),0,1))
+    sh.save()
 if want('bits'):
     sh=Sheet('bits',256,32); X,Y=grid(32,16)
     for k in range(16):

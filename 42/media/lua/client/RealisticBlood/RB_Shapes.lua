@@ -28,7 +28,8 @@ Shapes.sheets = {
     trail = sheet("trail", 1024, 256, 12, 194, 12),     -- runs, made by tools/trail.py, see RB_Faces
     mist = sheet("mist", 1024, 2048, 128, 128, 8),
     haze = sheet("haze", 512, 1024, 64, 64, 8),         -- the same clouds as in "mist", smaller, multiplied by their strength: see drawPuff
-    strand = sheet("strand", 128, 64, 32, 16, 16),      -- what strings and splashes in the air are made of, by tools/strand.py
+    thread = sheet("thread", 512, 512, 64, 32, 8),
+    long = sheet("long", 1024, 1024, 128, 64, 8),
     bits = sheet("bits", 256, 32, 32, 16, 16),
     flesh = sheet("flesh", 128, 32, 32, 32, 3),
 }
