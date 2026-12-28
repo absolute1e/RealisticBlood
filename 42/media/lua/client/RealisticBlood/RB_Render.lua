@@ -223,7 +223,7 @@ local function putTrail(m, pi)
         local part = 0
         return Floor.layers(m, function(_, frame, a)
             part = part + 1
-            local u, v = Floor.trail(m.look, frame, whole)
+            local u, v = Floor.trail(m.look, frame)
             addPart(m, part, left, top, w, whole, u, v, w, whole, a, light)
         end)
     end
@@ -231,8 +231,8 @@ local function putTrail(m, pi)
     if a < 0.01 then return end
     local length = min(whole, m.len * 192)
     if length > 1 then
-        -- the lower end of the picture is the foot of the wall: it is uncovered from above
-        local u, v = Floor.trail(m.look, 0, whole)
+        -- the picture hangs from the place where it began and is uncovered from above
+        local u, v = Floor.trail(m.look, 0)
         addPart(m, 1, left, top, w, length, u, v, w, length, a, light)
     end
     -- The drop gathers first. It pulls a tail that gets as thin as the trail; the tail does not reach over the place where it began.

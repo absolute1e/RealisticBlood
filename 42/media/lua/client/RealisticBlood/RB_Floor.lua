@@ -420,16 +420,16 @@ local function planTrail(m)
     end
     local sheet = RB.Shapes.sheets.trail
     local left, top, length = RB.Faces.place(m)
-    local u, v = Floor.trail(m.look, 0, length)
+    local u, v = Floor.trail(m.look, 0)
     m.places = { { cell = cell, sheet = TRAIL, u = u, v = v, w = Floor.TRAIL_W, h = length, step = Floor.TRAIL_W + 1,
         sx = left - ((cell.x - cell.y) * 64 - 64), sy = top - ((cell.x + cell.y) * 32 - cell.z * 192 - 192) } }
     m.planned = true
     return true
 end
 
--- Upper left corner in the sheet of the lowest `length` pixels of a trail; those of the other frames stand to the right of it.
+-- Upper left corner of a trail in the sheet; those of the other frames stand to the right of it. It hangs from its upper end, where it is thickest.
 Floor.TRAIL_W, Floor.TRAIL_H = 11, 194
-function Floor.trail(look, frame, length) return (look * 6 + frame) * 12, Floor.TRAIL_H - length end
+function Floor.trail(look, frame) return (look * 6 + frame) * 12, 0 end
 
 -- Works out where the pieces of a mark go. Nil if the map or a sheet is not there yet.
 local function plan(m)

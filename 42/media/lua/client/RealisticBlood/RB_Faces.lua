@@ -11,7 +11,7 @@ RB.Faces = Faces
 local min, max, floor, abs, sqrt = math.min, math.max, math.floor, math.abs, math.sqrt
 local PI = math.pi
 
-local MOST_RUNNING = 24      -- at the same time: each takes two images until it is down
+local MOST_RUNNING = 30      -- at the same time: each takes two images until it is down
 
 local running = 0
 Faces.running = function() return running end
@@ -89,7 +89,8 @@ function Faces.drop(h, size, volume, angle)
     if RB.Drops.melt(h.tile, h.axis, h.x, h.y, h.z) then return end
     local look = Shapes.pick(Shapes.sheets.spot, angle and Shapes.STREAKS or Shapes.DROPS)
     Store.add(newMark(h, "spot", look, size * (angle and 0.17 or 0.13), size * 0.13, true, 0, 0, angle))
-    if volume > 0.03 and RB.chance(0.35) then addRun(h, volume * 0.6, RB.rnd(0.3, 1.5), 0, 0) end
+    -- A drop with a tail runs down, of the round ones only some do. Each gathers for a time of its own before it goes.
+    if volume >= 0.03 and (angle or RB.chance(0.35)) then addRun(h, volume * 0.6, RB.rnd(0.3, 3.5), 0, 0) end
 end
 
 -- Large marks on one face are limited too: the oldest gives way.
