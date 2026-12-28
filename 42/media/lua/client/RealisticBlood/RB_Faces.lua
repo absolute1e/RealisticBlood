@@ -234,7 +234,7 @@ local function build(m)
         local c = m.cuts[i]
         local r = c.run
         if not r.gone and (not r.run or r.len * 192 >= c.at - 0.01) then
-            local sx, top, half = across(r), height(r, r.z), max(0.7, thickOf(r) * 0.8)
+            local sx, top, half = across(r), height(r, r.z), thickOf(r) * 0.4
             pieces = Shapes.without(pieces, sx - half, sx + half, top, top + lengthOf(r))
         end
     end
