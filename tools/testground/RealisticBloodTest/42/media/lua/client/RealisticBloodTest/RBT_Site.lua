@@ -5,10 +5,14 @@
 RealisticBloodTest = RealisticBloodTest or {}
 local T = RealisticBloodTest
 
-T.VERSION = "1.2"
+T.VERSION = "1.3"
 T.id = "RealisticBloodTest"
 T.gameMode = "Realistic Blood Test"
 T.world = "Muldraugh, KY"
+
+-- Every text comes from shared/Translate: the Lua of the game cuts letters that are not Latin when they stand in a Lua file.
+function T.text(key, ...) return getText("UI_RBTest_" .. key, ...) end
+
 T.image = "media/lua/client/Challenge/in_the_woods.png"
 T.zombiesMinPerChunk, T.zombiesMaxPerChunk = 0, 0
 
@@ -29,18 +33,18 @@ local CARPET = { "floors_interior_carpet_01_11" }
 
 -- zombie, player: where they stand, counted from the corner of the plot. On open floor the shot goes west, at a wall north.
 T.plots = {
-    { id = "asphalt", name = "Асфальт", col = 0, row = 0, floor = ASPHALT },
-    { id = "grass", name = "Трава (с юга с пучками)", col = 1, row = 0, floor = GRASS },
-    { id = "boards", name = "Доски", col = 2, row = 0, floor = BOARDS },
-    { id = "light-tiles", name = "Светлая плитка", col = 3, row = 0, floor = LIGHT },
-    { id = "dark-tiles", name = "Тёмная плитка", col = 0, row = 1, floor = DARK },
-    { id = "concrete", name = "Бетон", col = 1, row = 1, floor = CONCRETE },
-    { id = "carpet", name = "Ковёр", col = 2, row = 1, floor = CARPET },
-    { id = "border", name = "Граница четырёх полов", col = 3, row = 1 },
-    { id = "wall", name = "Стена", col = 0, row = 2, floor = CONCRETE, zombie = { 5, 3, 0 }, player = { 5, 8, 0 } },
-    { id = "fence", name = "Сетчатый забор", col = 1, row = 2, floor = CONCRETE, zombie = { 5, 6, 0 }, player = { 5, 11, 0 } },
-    { id = "window", name = "Окно", col = 2, row = 2, floor = CONCRETE, zombie = { 5, 3, 0 }, player = { 5, 8, 0 } },
-    { id = "upstairs", name = "Второй этаж, край", col = 3, row = 2, floor = CONCRETE, zombie = { 2, 7, 1 }, player = { 2, 3, 1 } },
+    { id = "asphalt", col = 0, row = 0, floor = ASPHALT },
+    { id = "grass", col = 1, row = 0, floor = GRASS },
+    { id = "boards", col = 2, row = 0, floor = BOARDS },
+    { id = "light-tiles", col = 3, row = 0, floor = LIGHT },
+    { id = "dark-tiles", col = 0, row = 1, floor = DARK },
+    { id = "concrete", col = 1, row = 1, floor = CONCRETE },
+    { id = "carpet", col = 2, row = 1, floor = CARPET },
+    { id = "border", col = 3, row = 1 },
+    { id = "wall", col = 0, row = 2, floor = CONCRETE, zombie = { 5, 3, 0 }, player = { 5, 8, 0 } },
+    { id = "fence", col = 1, row = 2, floor = CONCRETE, zombie = { 5, 6, 0 }, player = { 5, 11, 0 } },
+    { id = "window", col = 2, row = 2, floor = CONCRETE, zombie = { 5, 3, 0 }, player = { 5, 8, 0 } },
+    { id = "upstairs", col = 3, row = 2, floor = CONCRETE, zombie = { 2, 7, 1 }, player = { 2, 3, 1 } },
 }
 for _, p in ipairs(T.plots) do
     p.x, p.y = X0 + p.col * STEP, Y0 + p.row * STEP
@@ -58,10 +62,13 @@ function T.active()
     return tostring(core:getGameMode()) == T.gameMode
 end
 
-function T.say(text)
+-- Says a text of the translation.
+function T.say(key, ...)
     local p = getPlayer()
-    if p then p:Say(text) end
+    if p then p:Say(T.text(key, ...)) end
 end
+
+function T.nameOf(p) return T.text("Plot_" .. string.gsub(p.id, "-", "_")) end
 
 function T.log(text) print("[RBTEST] " .. text) end
 
@@ -207,13 +214,13 @@ function T.isBuilt() return getGameTime():getModData().RealisticBloodTest ~= nil
 function T.build()
     if not T.active() or T.isBuilt() or work then return end
     local p = getPlayer()
-    if math.abs(p:getX() - T.x) > 40 or math.abs(p:getY() - T.y) > 40 then return T.say("Сначала вернитесь на место старта") end
+    if math.abs(p:getX() - T.x) > 40 or math.abs(p:getY() - T.y) > 40 then return T.say("GoBack") end
     work = { tiles = {}, at = 1, later = 1, missing = 0, failed = 0 }
     for y = Y0 - 3, Y0 + 3 * STEP + 1 do
         for x = X0 - 3, ROAD - 1 do work.tiles[#work.tiles + 1] = { x, y } end
     end
     T.log("building, " .. #work.tiles .. " tiles")
-    T.say("Строю площадку, подождите несколько секунд")
+    T.say("Building")
 end
 
 local function fail(what, err)
@@ -249,7 +256,7 @@ function T.buildStep()
     local after = T.onBuilt
     T.onBuilt = nil
     if after and missing + failed == 0 then return after() end
-    T.say(missing + failed == 0 and "Площадка готова. Правая кнопка мыши: меню «Тест крови»" or "Площадка построена не полностью, пришлите console.txt")
+    T.say(missing + failed == 0 and "Built" or "BuiltBadly")
 end
 
 ---------------------------------------------------------------- day, weather, no zombies
@@ -266,9 +273,14 @@ function T.setNight(night)
     T.log(night and "night" or "day")
 end
 
-function T.calm()
+function T.allowZombies()
     local count = getSandboxOptions():getOptionByName("Zombies")
     if count and count:getValue() == 6 then count:setValue(5) end
+    return not count or count:getValue() ~= 6
+end
+
+function T.calm()
+    T.allowZombies()
     option("ClimateCycle", 2)
     option("FogCycle", 2)
     getClimateManager():stopWeatherAndThunder()
@@ -295,7 +307,7 @@ function T.RemovePlayer() end
 Events.OnChallengeQuery.Add(function()
     addChallenge(T)
     T.name = T.gameMode      -- the game uses the name as the mode for a moment, so it has to be one that can be a folder
-    T.description = "Площадка для проверки мода Realistic Blood: асфальт, трава, доски, плитка, бетон, ковёр, стена, забор, окно, второй этаж и машина. Отдельное сохранение, обычные игры не затрагивает."
+    T.description = T.text("Description")
 end)
 
 return T

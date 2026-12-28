@@ -98,7 +98,8 @@ function T.autoBuild()
         T.give(T.WEAPONS[1])
         T.give(T.WEAPONS[2])
         T.standard()
-        T.say("Готово! Стреляй, жди 2 секунды, клавиша End: следующий участок. Меню: правая кнопка, «Тест крови»")
+        T.say("Ready", T.keyOf("RBTest_Menu"))
+        T.wake()
     end
     T.build()
     return true

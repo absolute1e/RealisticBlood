@@ -23,8 +23,8 @@ function T.bloodVersion() return RealisticBlood and RealisticBlood.VERSION or "n
 ---------------------------------------------------------------- zombies
 
 T.POSES = {
-    { id = "stands", name = "стоят" }, { id = "lies on its back", name = "лежат на спине" }, { id = "lies on its face", name = "лежат на животе" },
-    { id = "sits", name = "сидят" }, { id = "crawls", name = "ползут" },
+    { id = "stands", text = "stands" }, { id = "lies on its back", text = "back" }, { id = "lies on its face", text = "face" },
+    { id = "sits", text = "sits" }, { id = "crawls", text = "crawls" },
 }
 
 local lying = {}        -- those that must not get up
@@ -45,30 +45,114 @@ local function make(x, y, z, pose, toX, toY)
     return zombie
 end
 
--- A number of zombies on a plot, always on the same tiles.
-function T.spawn(p, pose, count)
-    local made = 0
-    local px, py = p.x + p.player[1], p.y + p.player[2]
+-- The tiles for a number of zombies on a plot: always the same ones.
+local function tilesFor(p, count)
+    local tiles = {}
     if count == 1 or p.id == "upstairs" then
         for i = 0, min(count, 6) - 1 do
             local step = floor((i + 1) / 2) * (i % 2 == 0 and 1 or -1)
             local x = p.id == "upstairs" and p.x + (p.zombie[1] + i) % 6 or p.x + p.zombie[1] + step
-            if make(x, p.y + p.zombie[2], p.zombie[3], pose, px, py) then made = made + 1 end
+            tiles[#tiles + 1] = { x, p.y + p.zombie[2], p.zombie[3] }
         end
-    else
-        local top = p.open and 0 or p.zombie[2]
-        local columns = count <= 5 and 5 or count <= 10 and 5 or 6
-        local rows = floor((count + columns - 1) / columns)
-        local across, down = floor(12 / columns), max(1, min(2, floor((12 - top) / rows)))
-        for i = 0, count - 1 do
-            local x = p.x + 1 + i % columns * across
-            local y = p.y + top + floor((12 - top - rows * down) / 2) + floor(i / columns) * down
-            if make(x, y, 0, pose, px, py) then made = made + 1 end
+        return tiles
+    end
+    local top = p.open and 0 or p.zombie[2]
+    local columns = count <= 10 and 5 or 6
+    local rows = floor((count + columns - 1) / columns)
+    local across, down = floor(12 / columns), max(1, min(2, floor((12 - top) / rows)))
+    for i = 0, count - 1 do
+        tiles[#tiles + 1] = { p.x + 1 + i % columns * across, p.y + top + floor((12 - top - rows * down) / 2) + floor(i / columns) * down, 0 }
+    end
+    return tiles
+end
+
+-- Zombies are ordered here and made while the game runs: not in a pause, not on tiles that are not loaded. What fails is tried again, and after
+-- two seconds each is looked for once more.
+local TRIES, AGAIN, CHECK = 10, 700, 2000     -- times, milliseconds between them, milliseconds until the last look
+local orders = {}
+
+function T.waiting() return #orders end
+
+function T.spawn(p, pose, count)
+    orders[#orders + 1] = { plot = p, pose = pose, tiles = tilesFor(p, count), made = {}, tries = 0, wait = 0, lost = 0 }      -- wait: until when
+end
+
+local function there(z)
+    if z:isDead() then return "dead" end       -- shot already, that is what they are for
+    return z:getCurrentSquare() and "there" or nil
+end
+
+local function giveUp(o, made, why)
+    T.log("zombies " .. made .. " of " .. #o.tiles .. ", " .. o.pose .. ", at " .. o.plot.id .. ", GIVEN UP after " .. o.tries .. " tries: " .. why)
+    -- one word is enough when a whole test fails
+    if T.toldWhy ~= why then T.say("ZombiesFailed", tostring(made), tostring(#o.tiles), T.text("Why_" .. why)) end
+    T.toldWhy = why
+end
+
+-- Returns true while there is something left to do.
+local function work(o)
+    if o.checkAt then
+        if getTimestampMs() < o.checkAt then return true end
+        local count, dead, gone = 0, 0, 0
+        for i = 1, #o.tiles do
+            local state = there(o.made[i])
+            if state == "dead" then dead = dead + 1 elseif state then count = count + 1 else
+                gone = gone + 1
+                o.made[i] = nil
+            end
+        end
+        T.log("check after 2 s at " .. o.plot.id .. ": there " .. count .. ", dead already " .. dead .. ", gone " .. gone .. " of " .. #o.tiles)
+        if gone == 0 then return false end
+        o.lost = o.lost + 1
+        if o.lost > 2 then
+            giveUp(o, count + dead, "gone")
+            return false
+        end
+        o.checkAt, o.tries, o.wait = nil, 0, getTimestampMs() + AGAIN
+        return true
+    end
+    if getTimestampMs() < o.wait then return true end
+    local p, px, py = o.plot, o.plot.x + o.plot.player[1], o.plot.y + o.plot.player[2]
+    local made, why, now = 0, nil, 0
+    for i, t in ipairs(o.tiles) do
+        if not o.made[i] and now < 6 then
+            now = now + 1
+            if not getCell():getGridSquare(t[1], t[2], t[3]) then why = "map"
+            elseif not T.allowZombies() then why = "setting"
+            else
+                o.made[i] = make(t[1], t[2], t[3], o.pose, px, py)
+                if not o.made[i] then why = why or "game" end
+            end
+        end
+        if o.made[i] then made = made + 1 end
+    end
+    if made == #o.tiles then
+        T.log("zombies " .. made .. " of " .. #o.tiles .. ", " .. o.pose .. ", at " .. p.id .. (o.tries > 0 and ", after " .. o.tries + 1 .. " tries" or ""))
+        T.toldWhy = nil
+        o.checkAt = getTimestampMs() + CHECK
+        return true
+    end
+    if not why then return true end       -- a large group comes a few at a time
+    o.tries = o.tries + 1
+    if o.tries >= TRIES then
+        giveUp(o, made, why)
+        return false
+    end
+    o.wait = getTimestampMs() + AGAIN
+    return true
+end
+
+local function placeZombies()
+    if #orders == 0 or isGamePaused() then return end
+    local n = 0
+    for i = 1, #orders do
+        local o = orders[i]
+        if work(o) then
+            n = n + 1
+            orders[n] = o
         end
     end
-    T.log("zombies " .. made .. " of " .. count .. ", " .. pose .. ", at " .. p.id)
-    if made < count and not (p.id == "upstairs" and count > 6) then T.say("Поставлено зомби: " .. made .. " из " .. count) end
-    return made
+    for i = #orders, n + 1, -1 do orders[i] = nil end
 end
 
 local function each(list, act)
@@ -113,12 +197,24 @@ function T.nearest()
 end
 
 function T.next()
-    local at = 0
-    for i, p in ipairs(T.plots) do if p == T.nearest() then at = i end end
-    local p = T.plots[at % #T.plots + 1]
+    local p = T.after(T.nearest())
     T.go(p)
-    T.say(p.name)
     T.log("place " .. p.id)
+end
+
+-- The plot that comes after this one.
+function T.after(p)
+    for i, q in ipairs(T.plots) do if q == p then return T.plots[i % #T.plots + 1] end end
+    return T.plots[1]
+end
+
+function T.keyOf(name) return getKeyName(getCore():getKey(name)) end
+
+-- What floor this is, what weapon is in the hands, and which plot is next.
+function T.hintText()
+    local p = T.nearest()
+    local weapon = getPlayer():getPrimaryHandItem()
+    return T.text("Hint", T.nameOf(p), weapon and weapon:getDisplayName() or T.text("NoWeapon"), T.nameOf(T.after(p)), T.keyOf("RBTest_Next"))
 end
 
 function T.setGod(on)
@@ -128,11 +224,11 @@ function T.setGod(on)
 end
 
 T.WEAPONS = {
-    { id = "pistol", name = "Пистолет", item = "Base.Pistol", ammo = "Base.Bullets9mm", count = 60 },
-    { id = "shotgun", name = "Дробовик", item = "Base.Shotgun", ammo = "Base.ShotgunShells", count = 48 },
-    { id = "bat", name = "Бита", item = "Base.BaseballBat" },
-    { id = "knife", name = "Нож", item = "Base.HuntingKnife" },
-    { id = "bomb", name = "Бомбы, 5 штук", item = "Base.PipeBomb", many = 5 },
+    { id = "pistol", item = "Base.Pistol", ammo = "Base.Bullets9mm", count = 60 },
+    { id = "shotgun", item = "Base.Shotgun", ammo = "Base.ShotgunShells", count = 48 },
+    { id = "bat", item = "Base.BaseballBat" },
+    { id = "knife", item = "Base.HuntingKnife" },
+    { id = "bomb", item = "Base.PipeBomb", many = 5 },
 }
 
 function T.give(w)
@@ -142,7 +238,7 @@ function T.give(w)
     if w.many then
         for _ = 1, w.many do weapon = bag:AddItem(w.item) end
     else weapon = bag:getFirstTypeRecurse(w.item) or bag:AddItem(w.item) end
-    if not weapon then return T.say("Нет предмета " .. w.item) end
+    if not weapon then return T.say("NoItem", w.item) end
     if w.ammo then
         for _ = 1, w.count do bag:AddItem(w.ammo) end
         weapon:setCurrentAmmoCount(weapon:getMaxAmmo())
@@ -178,7 +274,8 @@ function T.clear()
         z:removeFromWorld()
         z:removeFromSquare()
     end)
-    lying = {}
+    lying, orders = {}, {}
+    T.toldWhy = nil
     local a, bodies = T.area, 0
     for z = 0, 1 do
         for y = a.y1, a.y2 do
@@ -212,7 +309,6 @@ function T.standard()
     T.log(string.format("STANDARD TEST %d | mode %s | blood mod %s | %s", run, T.mode(), T.bloodVersion(), T.night and "night" or "day"))
     for _, p in ipairs(T.plots) do T.spawn(p, "stands", 1) end
     T.go(T.plots[1])
-    T.say("Стандартный тест: " .. T.plots[1].name .. ". Дальше: клавиша End")
 end
 
 ---------------------------------------------------------------- the log
@@ -261,6 +357,7 @@ function T.onTick()
     if not T.active() then return end
     T.buildStep()
     tellHits()
+    placeZombies()
     timer = timer + 1
     if timer % 30 == 0 then keepDown() end
 end

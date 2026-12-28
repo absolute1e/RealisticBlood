@@ -1,4 +1,4 @@
-# Starts the game with the test ground and waits until it is built. Never closes the game, never starts a second one, opens no other window.
+# Starts the game with the test ground and waits until it is built and the zombies stand there. Never closes the game, never starts a second one, opens no other window.
 #   launch.ps1            only says what it would do
 #   launch.ps1 -Go        does it: installs the test ground, adds it to the list of mods, leaves the mark, starts the game through Steam
 param([switch]$Go, [int]$Minutes = 9)
@@ -58,9 +58,9 @@ while ((Get-Date) -lt $end) {
         $r.Dispose()
     } catch { continue }
     foreach ($l in $all) { if ($l -match '\[RBTEST\] (.*)$' -and -not $seen[$l]) { $seen[$l] = $true; "[$([int]((Get-Date) - $began).TotalSeconds) s] $($matches[1])" } }
-    if ($all -match '\[RBTEST\] (STANDARD TEST|FAILED)') { Start-Sleep -Seconds 6; break }
+    if ($all -match '\[RBTEST\] (check after 2 s at upstairs|FAILED|.*GIVEN UP)') { Start-Sleep -Seconds 3; break }
 }
 $bad = @($all | Where-Object { $_ -match 'RBT_\w+\.lua|RB_\w+\.lua|attempted index|tried to call' -and $_ -notmatch 'overrides|loading' })
 "mark still there: $(Test-Path $mark); lines with Lua errors: $($bad.Count)"
 $bad | Select-Object -First 8 | ForEach-Object { $_.Substring(0, [math]::Min(260, $_.Length)) }
-if ($all -match '\[RBTEST\] STANDARD TEST') { 'READY' } else { 'NOT READY' }
+if ($all -match '\[RBTEST\] check after 2 s at upstairs: there 1' -and -not ($all -match '\[RBTEST\] .*(GIVEN UP|FAILED)')) { 'READY' } else { 'NOT READY' }

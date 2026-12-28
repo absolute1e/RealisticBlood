@@ -11,7 +11,7 @@ $classes = 'zombie.core.Core', 'zombie.SandboxOptions', 'zombie.SandboxOptions$E
     'zombie.iso.objects.IsoDeadBody', 'zombie.characters.IsoPlayer', 'zombie.characters.IsoZombie', 'zombie.inventory.types.HandWeapon', 'zombie.inventory.InventoryItem', 'zombie.inventory.ItemContainer',
     'zombie.vehicles.BaseVehicle', 'zombie.vehicles.VehiclePart',
     # what those inherit from
-    'zombie.iso.IsoMovingObject', 'zombie.characters.IsoGameCharacter', 'zombie.characters.IsoLivingCharacter', 'zombie.config.EnumConfigOption', 'zombie.config.IntegerConfigOption', 'zombie.vehicles.VehiclePartOwner', 'zombie.Lua.ModStorage', 'zombie.Lua.LuaManager$GlobalObject$LuaFileWriter', 'java.io.BufferedReader', 'zombie.iso.IsoWorld'
+    'zombie.iso.IsoMovingObject', 'zombie.characters.IsoGameCharacter', 'zombie.characters.IsoLivingCharacter', 'zombie.config.EnumConfigOption', 'zombie.config.IntegerConfigOption', 'zombie.vehicles.VehiclePartOwner', 'zombie.Lua.ModStorage', 'zombie.Lua.LuaManager$GlobalObject$LuaFileWriter', 'java.io.BufferedReader', 'zombie.iso.IsoWorld', 'zombie.ui.TextManager'
 $inherits = @{ IsoPlayer = 'IsoLivingCharacter', 'IsoGameCharacter', 'IsoMovingObject', 'IsoObject'; IsoZombie = 'IsoGameCharacter', 'IsoMovingObject', 'IsoObject'; IsoTree = , 'IsoObject'; IsoWindow = , 'IsoObject'
     IsoThumpable = , 'IsoObject'; IsoDeadBody = 'IsoMovingObject', 'IsoObject'; HandWeapon = , 'InventoryItem'; BaseVehicle = 'IsoMovingObject', 'IsoObject', 'VehiclePartOwner'; EnumSandboxOption = 'EnumConfigOption', 'IntegerConfigOption' }
 # method names differ by case (AddItem, addItem), and the tables of PowerShell do not see that by themselves
@@ -62,11 +62,33 @@ $null = $s.AppendLine('VEHICLES={' + (($names | Where-Object { $scripts -match "
 $clothes = [IO.File]::ReadAllText("$game\media\clothing\clothing.xml")
 $null = $s.AppendLine('OUTFITS={' + (('Generic01' | Where-Object { $clothes.Contains("<m_Name>$_</m_Name>") } | ForEach-Object { "['$_']=true" }) -join ',') + '}')
 $utf = New-Object Text.UTF8Encoding($false)
+# texts: nothing but Latin letters in the Lua files (the game cuts the others), the same names and places in both languages, no broken letters
+$mod = "$root\tools\testground\RealisticBloodTest\42"
+foreach ($f in Get-ChildItem $mod -Recurse -Filter *.lua) { if ([IO.File]::ReadAllText($f.FullName) -match '[^\x09\x0A\x0D\x20-\x7E]') { "FAIL letters that are not Latin in $($f.Name)" } }
+$strict = New-Object Text.UTF8Encoding($false, $true)
+$texts = @{}
+foreach ($lang in 'RU', 'EN') {
+    $raw = $strict.GetString([IO.File]::ReadAllBytes("$mod\media\lua\shared\Translate\$lang\UI.json"))
+    $texts[$lang] = @{}
+    foreach ($q in ($raw | ConvertFrom-Json).PSObject.Properties) { $texts[$lang][$q.Name] = $q.Value }
+    if ($raw -match "[\uFFFD\u0000-\u0008]|\u0420[\u0080-\u00BF\u2018-\u203A]|\u00D0|\u00D1") { "FAIL broken letters in $lang" }
+}
+$fits = $true
+foreach ($k in $texts.EN.Keys) {
+    $r = $texts.RU[$k]
+    $places = [regex]::Matches($texts.EN[$k], '%\d').Count
+    if (-not $r -or $r -notmatch '[\u0430-\u044F\u0451]' -or [regex]::Matches($r, '%\d').Count -ne $places -or $texts.EN[$k] -match '[^\x20-\x7E]') { "FAIL text $k"; $fits = $false }
+}
+$code = (Get-ChildItem $mod -Recurse -Filter *.lua | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+foreach ($k in $texts.EN.Keys) { if ($k -match '^UI_RBTest_(?!Plot_|Pose_|Weapon_|Why_)(\w+)$' -and -not $code.Contains('"' + $matches[1] + '"') -and $k -ne 'UI_RBTest_Description') { "FAIL text $k is not used"; $fits = $false } }
+if ($texts.RU.Count -ne $texts.EN.Count) { 'FAIL the languages have different texts'; $fits = $false }
+if ($fits) { "ok   texts: $($texts.RU.Count) in Russian and English, no broken letters" }
+$null = $s.AppendLine('TEXTS={' + (($texts.EN.Keys | ForEach-Object { "['$_']=$([regex]::Matches($texts.EN[$_], '%\d').Count)" }) -join ',') + '}')
 [IO.File]::WriteAllText("$out\api.lua", $s.ToString(), $utf)
 [IO.File]::WriteAllText("$out\check.lua", $used.Replace('openOut("SITE")', "openOut(`"$($out.Replace('\', '/'))/site.txt`")"), $utf)
 # global functions of the game: name and number of arguments
 $lm = [IO.File]::ReadAllText("$p\src-42.23\other\zombie\Lua\LuaManager.java")
-foreach ($g in @(@('addZombiesInOutfit', 18), @('addVehicleDebug', 4), @('getSprite', 1), @('getMouseX', 0), @('getMouseY', 0), @('instanceof', 2), @('isClient', 0), @('getSandboxOptions', 0), @('getClimateManager', 0), @('getGameTime', 0), @('getPlayer', 0), @('getCell', 0), @('getModStorage', 0), @('getTimestampMs', 0), @('doChallenge', 1), @('createWorld', 1), @('forceChangeState', 1), @('getWorld', 0), @('ZombRand', 1))) {
+foreach ($g in @(@('addZombiesInOutfit', 18), @('addVehicleDebug', 4), @('getSprite', 1), @('getMouseX', 0), @('getMouseY', 0), @('instanceof', 2), @('isClient', 0), @('getSandboxOptions', 0), @('getClimateManager', 0), @('getGameTime', 0), @('getPlayer', 0), @('getCell', 0), @('getModStorage', 0), @('getTimestampMs', 0), @('doChallenge', 1), @('createWorld', 1), @('forceChangeState', 1), @('getWorld', 0), @('ZombRand', 1), @('getKeyName', 1), @('isGamePaused', 0), @('setGameSpeed', 1), @('getTextManager', 0))) {
     $fits = $false
     foreach ($m in [regex]::Matches($lm, "@LuaMethod\(name = `"$($g[0])`", global = true\)\s+public [^(]*\(([^)]*)\)")) { $a = $m.Groups[1].Value -replace '<[^<>]*>', ''; $n = if ($a.Trim()) { $a.Split(',').Count } else { 0 }; if ($n -eq $g[1]) { $fits = $true } }
     if (-not $fits) { "FAIL the game has no $($g[0]) with $($g[1]) arguments" }
