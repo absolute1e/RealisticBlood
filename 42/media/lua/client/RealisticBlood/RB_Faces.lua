@@ -1,5 +1,5 @@
 -- Blood on upright surfaces: walls, doors, windows, fences, furniture, tree trunks. What hits them leaves an
--- uneven splash; now and then a thin run creeps down from its middle some time later.
+-- uneven splash; now and then a drop gathers in it and creeps down to the floor. The thin trail it leaves becomes a part of the wall.
 -- h is always the end of a flight (RB_Path) with what = "face".
 require "RealisticBlood/RB_Pools"
 
@@ -8,11 +8,10 @@ local Shapes, Store = RB.Shapes, RB.Store
 local Faces = {}
 RB.Faces = Faces
 
-local min, max, floor, abs = math.min, math.max, math.floor, math.abs
+local min, max, floor, abs, sqrt = math.min, math.max, math.floor, math.abs, math.sqrt
 local PI = math.pi
 
-local MOST_RUNNING = 16
-local LONGEST_RUN = 0.55     -- floor levels
+local MOST_RUNNING = 24      -- at the same time: each takes two images until it is down
 
 local running = 0
 Faces.running = function() return running end
@@ -28,17 +27,61 @@ local function newMark(h, kind, look, along, across, small, du, dz, angle, born)
         born = born, alpha = h.rough and 0.85 or 1,
     }
     RB.setTimes(m, small)
+    m.appear = RB.rnd(0.03, 0.06)      -- blood that hits a wall is there at once
     return m
 end
 
--- A thin run below a point of a face. volume decides how far it gets, delay is how long it waits.
+-- The tile on the other side of a wall.
+local function behind(tile, axis) return RB.tile(tile.x - (axis == 1 and 1 or 0), tile.y - (axis == 1 and 0 or 1), tile.z) end
+
+-- Where a run that starts at the place u along a wall and at height z ends: the foot of the wall or the frame of an empty window. Second:
+-- true for a frame. Nil if there is no wall at this place, only air.
+local function endOf(tile, axis, u, z)
+    local edge = RB.edge(tile, behind(tile, axis))
+    if not edge or edge.mesh then return nil end
+    if z > tile.z + min(1, edge.top) then return nil end
+    if edge.hole == "open" and not RB.besideHole(u - (axis == 1 and tile.y or tile.x)) then
+        if z - tile.z >= RB.HOLE_HIGH then return tile.z + RB.HOLE_HIGH + 0.02, true end
+        if z - tile.z > RB.HOLE_LOW then return nil end
+    end
+    return tile.z, false
+end
+
+local function startRun(m, volume, delay)
+    m.volume, m.len, m.run, m.wait0, m.wait1, m.seed, m.appear, m.way = volume, 0, true, delay, delay, RB.rnd(0, 100), 0.01, 0
+    running = running + 1
+    return Store.add(m)
+end
+
+-- A run below a point of a face. volume: size of the drop it leaves at the foot. delay: how long the drop gathers.
 local function addRun(h, volume, delay, du, dz, born)
     if running >= MOST_RUNNING then return end
-    running = running + 1
-    local half = RB.rnd(0.022, 0.034)
-    local m = newMark(h, "run", Shapes.pick(Shapes.sheets.run), half, half, false, du, dz, 0, born)
-    m.volume, m.len, m.run, m.wait0, m.seed, m.appear = volume, 0, true, delay, RB.rnd(0, 100), 0.01
-    Store.add(m)
+    local m = newMark(h, "trail", Shapes.pick(Shapes.sheets.trail), 0.03, 0.03, false, du, dz, 0, born)
+    local field = m.axis == 1 and "y" or "x"
+    if m.from then m[field] = max(m.from + 0.04, m[field]) end
+    if m.to then m[field] = min(m.to - 0.04, m[field]) end
+    if m.wall then
+        -- it may have come to the next tile, where the wall can have a window
+        m.tile = RB.tile(m.axis == 1 and h.tile.x or floor(m.x), m.axis == 1 and floor(m.y) or h.tile.y, h.tile.z)
+        m.bottom, m.hang = endOf(m.tile, m.axis, m[field], m.z)
+        if not m.bottom then return end
+    end
+    if m.z - m.bottom < 0.02 then return end
+    startRun(m, volume, delay)
+end
+
+-- A mark from a save. Runs of older versions that were still on their way go on as new ones.
+function Faces.restore(m)
+    if m.run then
+        m.kind, m.look = "trail", m.look % Shapes.sheets.trail.count
+        if m.wall and m.z - m.bottom < 0.02 then m.run = false end
+    end
+    if m.kind == "trail" and m.run then
+        -- how far it is on its way, from its length: see lengthAt
+        local part = min(1, m.len / max(0.01, m.z - m.bottom))
+        m.way, m.wait1 = (1.75 - sqrt(max(0, 3.0625 - 3 * part))) / 1.5, 1
+    end
+    return Store.add(m)
 end
 
 -- A single drop. volume: blood that may run down. angle: the way it flew over the face, nil if it was slow.
@@ -80,29 +123,27 @@ function Faces.speck(h, size, du, dz, angle, born)
     return Store.add(newMark(h, "speck", Shapes.pick(Shapes.sheets.speck), size / 2, size / 2 * RB.rnd(0.7, 1), true, du or 0, dz or 0, angle, born))
 end
 
--- Blood from a wound right in front of the wall: dark blots, and when the body goes down along the wall, dots follow it.
-function Faces.close(h, size, chr, born)
+-- Blood from a wound right in front of the wall: dark blots, and with `low` dots further down as well.
+function Faces.close(h, size, low, born)
     makePlace(h)
     Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.8, 1), false, 0, 0, nil, born))
     Store.add(newMark(h, "spot", Shapes.pick(Shapes.sheets.spot, Shapes.DROPS), RB.rnd(0.12, 0.19), RB.rnd(0.10, 0.16), false,
-        RB.bell() * size * 0.4, RB.bell() * size * 0.12, nil, born + 0.04))
+        RB.bell() * size * 0.4, RB.bell() * size * 0.12, nil, born + RB.rnd(0, 0.04)))
     if RB.chance(0.7) then addRun(h, RB.rnd(0.04, 0.09), RB.rnd(0.8, 3), RB.bell() * size * 0.2, 0, born) end
-    if not chr then return end
+    if not low then return end
     local down = h.z - h.bottom
-    for i = 1, 2 do
-        local m = Faces.speck(h, size * RB.rnd(1.1, 1.4), RB.bell() * 0.12, -down * 0.38 * i, -PI / 2 + RB.bell() * 0.5, born + 0.15 + 0.25 * i)
-        if m then m.chr = chr end
-    end
+    for i = 1, 2 do Faces.speck(h, size * RB.rnd(1.1, 1.4), RB.bell() * 0.12, -down * 0.38 * i, -PI / 2 + RB.bell() * 0.5, born + RB.rnd(0.01, 0.05) * i) end
 end
 
 ---------------------------------------------------------------- drawing
 
--- The images of a mark. A run that still moves only has the corners of its one image moved.
+-- The images of a mark.
 function Faces.pieces(m)
     if m.kind ~= "run" then
         if not m.pieces then m.pieces = Shapes.onWall(m.tile, m.axis, m.x, m.y, m.z, m.along, m.across, m.angle, m.flip, m) end
         return m.pieces
     end
+    -- a run of an older version
     if m.pieces and m.drawnLen == m.len then return m.pieces end
     if not m.pieces then m.pieces = { { tile = m.tile, u1 = 0, v1 = 0, u2 = 1, v2 = 0, u3 = 1, v3 = 1, u4 = 0, v4 = 1 } } end
     m.drawnLen = m.len
@@ -119,38 +160,55 @@ function Faces.pieces(m)
     return m.pieces
 end
 
+-- The pictures of a run lie on whole pixels of the map, one to one, as they will when it is a part of the wall: left end, upper end and
+-- length of the trail.
+function Faces.place(m)
+    local top = floor((m.x + m.y) * 32 - m.z * 192 + 0.5)
+    return floor((m.x - m.y) * 64 + 0.5) - 5, top, max(1, floor((m.x + m.y) * 32 - m.bottom * 192 + 0.5) - top)
+end
+
 ---------------------------------------------------------------- runs
 
+-- It has come to its end: at the foot of the wall it leaves a drop, from the frame of a window or an open edge it falls.
 local function finish(m)
-    if m.volume <= 0.005 or m.hang then return end
     -- A step away from the face, so that the blood ends up in front of it.
     local x, y = m.x, m.y
     if m.axis == 1 then x = x + 0.05 else y = y + 0.05 end
-    if m.drip then RB.Drops.add(x, y, m.bottom, 0, 0, 0, 0.8, m.volume, "drip", m.tile)
-    else RB.Drops.mark(x, y, floor(m.bottom + 0.01), 0.8) end
-    m.volume = 0
+    if m.wall and not m.hang and not m.tile.solid and not m.tile.stairs then
+        -- no floor here: the wall goes on one level down, or the blood falls
+        local below = RB.tile(m.tile.x, m.tile.y, m.tile.z - 1)
+        local bottom, hang = endOf(below, m.axis, m.axis == 1 and m.y or m.x, m.bottom - 0.01)
+        if bottom and running < MOST_RUNNING + 8 then
+            local n = {}
+            for _, k in ipairs({ "axis", "x", "y", "from", "to", "wall", "rough", "along", "across", "angle", "flip", "alpha", "drip" }) do n[k] = m[k] end
+            n.kind, n.look, n.tile, n.z, n.bottom, n.top, n.hang, n.small, n.born = "trail", Shapes.pick(Shapes.sheets.trail), below, m.bottom, bottom, m.bottom, hang, false, RB.now
+            RB.setTimes(n, false)
+            startRun(n, m.volume, 0)
+            return
+        end
+        m.drip = true
+    end
+    if m.drip or m.hang then RB.Drops.add(x, y, m.bottom, 0, 0, 0, 0.8, 0, "drip", m.tile)
+    else RB.Drops.mark(x, y, floor(m.bottom + 0.01), 0.6 + min(0.35, m.volume * 3)) end
 end
 
-local function stop(m)
-    m.run = false
-    m.born, m.madeAt = RB.now - m.appear, RB.now   -- it was wet all along until now
-end
+-- It starts fast and gets slower on its way. Each has its own time: half a wall takes 8 to 22 seconds.
+local function lengthAt(way) return way * (1.75 - 0.75 * way) end
 
 local function flow(m, dt)
     if m.wait0 > 0 then
         m.wait0 = m.wait0 - dt
         return
     end
-    -- Blood creeps in fits and starts; more blood runs faster.
-    local pace = RB.noise(RB.now * 1.1 + m.seed, m.seed)
-    local move = (0.015 + min(0.12, m.volume * 0.9)) * (0.15 + 1.5 * pace * pace) * (m.rough and 0.6 or 1) * dt
-    m.len = m.len + move
-    m.volume = m.volume - move * (m.rough and 0.45 or 0.28)
-    if m.volume <= 0.004 or m.len > LONGEST_RUN then
-        stop(m)
-    elseif m.z - m.len <= m.bottom then
-        m.len = m.z - m.bottom
-        stop(m)
+    local whole = m.z - m.bottom
+    local own = m.seed * 0.618
+    local seconds = (8 + 14 * (own - floor(own))) * (0.5 + whole) * (m.rough and 1.25 or 1)
+    -- never quite even, but it does not stop
+    m.way = min(1, m.way + dt / seconds * (0.65 + 0.7 * RB.noise(RB.now * 0.9 + m.seed, m.seed)))
+    m.len = whole * lengthAt(m.way)
+    if m.way >= 1 then
+        m.run, m.len = false, whole
+        m.born, m.madeAt = RB.now - m.appear, RB.now   -- it was wet all along until now
         finish(m)
     end
 end
@@ -163,10 +221,6 @@ function Faces.update(dt)
         if m.run and not m.gone then
             running = running + 1
             if RB.now >= m.born then flow(m, dt) end
-        elseif m.chr and RB.now >= m.born then
-            -- The character is still on its feet: nothing followed it down the wall.
-            if not m.chr:isDead() then Store.remove(m) end
-            m.chr = nil
         end
     end
 end

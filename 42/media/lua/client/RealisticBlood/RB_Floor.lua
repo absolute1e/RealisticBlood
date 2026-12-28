@@ -9,6 +9,9 @@
 -- cut along the tiles: the shader of the floor shows a picture only inside the diamond of the tile it hangs on, so
 -- the pieces meet without a gap and without overlapping.
 -- The game does not know these pictures when it loads a save and leaves them out; they are hung up anew each time.
+--
+-- Blood that has run down a wall becomes a part of the wall in the same way (the game hangs its own blood on walls like that): when
+-- the wall is cut away so that the player can be seen, it goes and comes back together with it.
 require "RealisticBlood/RB_Store"
 require "RealisticBlood/RB_Turned"
 require "RealisticBlood/RB_Meter"
@@ -64,14 +67,15 @@ function Floor.shapes(kind) return TURNED[kind].shapes end
 
 Floor.count = 0        -- pieces that hang now, for the debug counter
 
+local TRAIL = 100      -- number of the sheet with the runs
 local sheets = {}
-local spare = {}       -- by sheet
-local cells = {}       -- "floor" records by tile key
+local spare = {}       -- by sheet; for walls by sheet and side
+local cells = {}       -- "floor" and "wall" records by tile key
 
 local function sheetOf(n)
     local s = sheets[n]
     if not s then
-        s = getTexture("media/textures/RB/RB_floor_" .. n .. ".png")
+        s = getTexture("media/textures/RB/RB_" .. (n == TRAIL and "trail" or "floor_" .. n) .. ".png")
         sheets[n] = s
     end
     if s and s:isReady() then return s end
@@ -83,12 +87,14 @@ function Floor.sheet(n) return sheetOf(n) end
 
 function Floor.preload()
     for n = 0, RB.TURNED_SHEETS - 1 do sheetOf(n) end
+    sheetOf(TRAIL)
 end
 
-local function newPiece(n)
+-- axis: nil for the floor, 1 for the west wall of a tile, 2 for its north wall.
+local function newPiece(n, axis)
     local sheet = sheetOf(n)
     if not sheet then return nil end
-    local list = spare[n]
+    local list = spare[n + (axis or 0)]
     if list and #list > 0 then
         local p = list[#list]
         list[#list] = nil
@@ -101,8 +107,12 @@ local function newPiece(n)
     sprite:LoadSingleTexture("RB_piece_Icon")
     -- With this the game gives it the depth of a floor and cuts it off at the edges of the tile; otherwise it takes it for a whole block, and
     -- the parts that reach over the upper edges are drawn twice, by both tiles.
-    sprite:getProperties():set("FloorOverlay")
-    return { sheet = n, texture = texture, sprite = sprite }
+    if axis then
+        -- With these it takes the depth of its wall, and at a corner it is drawn with its own side only.
+        sprite:getProperties():set("WallOverlay")
+        sprite:getProperties():set(axis == 1 and "attachedW" or "attachedN")
+    else sprite:getProperties():set("FloorOverlay") end
+    return { sheet = n + (axis or 0), texture = texture, sprite = sprite }
 end
 
 local function giveBack(p)
@@ -118,7 +128,7 @@ end
 
 ---------------------------------------------------------------- the floor of a tile
 
-local function keyOf(x, y, z) return ((z + 32) * 1048576 + y) * 1048576 + x end
+local function keyOf(x, y, z, axis) return (((axis or 0) * 128 + z + 32) * 1048576 + y) * 1048576 + x end
 
 -- The uppermost layer of the floor: a rug lies over the boards.
 -- Second: whether tufts of grass stand on it. They are objects of their own, which the game draws over the floor.
@@ -153,13 +163,37 @@ local function cellAt(x, y, z)
     return cell
 end
 
+-- The wall on the west side (axis 1) or north side (axis 2) of a tile. Doors, and walls with a window, are not only one object and may
+-- change: nil, their blood is drawn by the mod.
+local function wallAt(x, y, z, axis)
+    local key = keyOf(x, y, z, axis)
+    local cell = cells[key]
+    if cell and cell.object then return cell end
+    local square = getCell():getGridSquare(x, y, z)
+    if not square then return nil end
+    local object = square:getWall(axis == 2)
+    if not object or instanceof(object, "IsoDoor") or instanceof(object, "IsoWindow") then return nil end
+    local props = object:getProperties()
+    if props:has(axis == 2 and IsoFlagType.DoorWallN or IsoFlagType.DoorWallW) or props:has(axis == 2 and IsoFlagType.WindowN or IsoFlagType.WindowW) then return nil end
+    cell = { x = x, y = y, z = z, axis = axis, pieces = {}, object = object, square = square }
+    cells[key] = cell
+    return cell
+end
+
 -- The game takes no notice of the colour such a sprite is given: it puts the light of the tile in its place. The colour of blood is in the picture.
 local white = nil
 
 local function hang(cell, p)
     if not white then white = ColorInfo.new(1, 1, 1, 1) end
-    -- the numbers say how far the sprite is shifted to the left and up
-    cell.object:AttachExistingAnim(p.sprite, -p.sx, -p.sy, false, 0, false, 0, white)
+    if cell.axis then
+        -- Where a wall is cut away the game only knows the place a picture has inside its own frame, not how far the sprite is shifted.
+        p.texture:setOffsetX(p.sx)
+        p.texture:setOffsetY(p.sy)
+        cell.object:AttachExistingAnim(p.sprite, 0, 0, false, 0, false, 0, white)
+    else
+        -- the numbers say how far the sprite is shifted to the left and up
+        cell.object:AttachExistingAnim(p.sprite, -p.sx, -p.sy, false, 0, false, 0, white)
+    end
     local list = cell.object:getAttachedAnimSprite()
     p.inst, p.cell = list:get(list:size() - 1), cell
     p.inst:SetAlpha(p.alpha)
@@ -259,7 +293,13 @@ local function lookAt(m)
     if wash >= 1 then return false end
     local mat = m.tile.mat
     local all, fresh, last
-    if m.isPool then
+    if m.axis then
+        local s = RB.stage(m)
+        if not s then return s end
+        all = (1 - wash) * m.alpha
+        frame[DRY], alpha[DRY] = 5, s.dry
+        if s.fresh then fresh, last = s.fresh / 3, 5 end
+    elseif m.isPool then
         local s = RB.Pools.stage(m)
         if not s then return nil end
         all = 1 - wash
@@ -295,8 +335,9 @@ local MIN = 0.01
 
 ---------------------------------------------------------------- hanging up
 
--- True if a mark can become a part of the floor. Blood on tables, stairs and in snow (the game draws snow over the floor) cannot.
+-- True if a mark can become a part of the floor or of a wall. Blood on tables, stairs and in snow (the game draws snow over the floor) cannot.
 function Floor.takes(m)
+    if m.axis then return m.kind == "trail" and m.wall == true and not m.run and not m.noFloor end
     return m.turned ~= nil and not m.axis and not m.life and not m.height and not m.tile.stairs and not m.tile.snow and not m.noFloor
 end
 
@@ -317,7 +358,7 @@ end
 
 -- One layer of a mark on one tile. at: where the picture is in its sheet and on the tile. second: the same once more, on top of the first.
 local function addPiece(m, at, layer, frame, alpha, second)
-    local p = newPiece(at.sheet)
+    local p = newPiece(at.sheet, at.cell.axis)
     if not p then return nil end
     p.mark, p.layer, p.at, p.second = m, layer, at, second
     p.u, p.v, p.w, p.h, p.step, p.sx, p.sy = at.u, at.v, at.w, at.h, at.step, at.sx, at.sy
@@ -339,8 +380,32 @@ local function shown(state, layer, all)
     return frame, alpha
 end
 
+-- The same for a run that has come to its end: one piece, on one wall.
+local function planTrail(m)
+    if not m.tile.square or not sheetOf(TRAIL) then return nil end
+    local cell = wallAt(m.tile.x, m.tile.y, m.tile.z, m.axis)
+    if not cell then
+        m.noFloor = true
+        Store.changed(m.chunk)
+        m.version = m.chunk.version
+        return nil
+    end
+    local sheet = RB.Shapes.sheets.trail
+    local left, top, length = RB.Faces.place(m)
+    local u, v = Floor.trail(m.look, 0, length)
+    m.places = { { cell = cell, sheet = TRAIL, u = u, v = v, w = Floor.TRAIL_W, h = length, step = Floor.TRAIL_W + 1,
+        sx = left - ((cell.x - cell.y) * 64 - 64), sy = top - ((cell.x + cell.y) * 32 - cell.z * 192 - 192) } }
+    m.planned = true
+    return true
+end
+
+-- Upper left corner in the sheet of the lowest `length` pixels of a trail; those of the other frames stand to the right of it.
+Floor.TRAIL_W, Floor.TRAIL_H = 11, 194
+function Floor.trail(look, frame, length) return (look * 6 + frame) * 12, Floor.TRAIL_H - length end
+
 -- Works out where the pieces of a mark go. Nil if the map or a sheet is not there yet.
 local function plan(m)
+    if m.axis then return planTrail(m) end
     local t = TURNED[m.turned]
     local ground = t.grounds == 2 and m.tile.mat.look ~= "smooth" and 1 or 0
     local index = (((ground * #t.sizes + m.size - 1) * t.shapes + m.shape) * t.dirs) + m.dir
@@ -407,7 +472,7 @@ local function hangUp(m)
     if not state then return state == false and 0 or nil end
     if not m.planned and not plan(m) then return nil end
     m.planned = nil
-    if m.onGrass then m.places = {} else overGrass(m) end
+    if m.onGrass then m.places = {} elseif not m.axis then overGrass(m) end
     local places = m.places
     local count = #places
     m.hung = {}
@@ -590,7 +655,7 @@ local function hangQueue()
         if not m.gone and not m.hung then
             -- nil: its part of the map is not there. The mark stays and is asked for again when the chunk comes (chunkLoaded, check).
             local n = tryHangUp(m)
-            if not n then m.chunk.pending = true end
+            if not n and not m.noFloor then m.chunk.pending = true end
             if n then
                 budget = budget - n
                 m.refreshAt = RB.now + nextChange(m)
@@ -652,7 +717,7 @@ local function forget(c)
                     local p = m.hung[k]
                     local cell = p.cell
                     -- a part of it may lie on a neighbour that was there all the time
-                    if cell and cells[keyOf(cell.x, cell.y, cell.z)] == cell then remove(p) else giveBack(p) end
+                    if cell and cells[keyOf(cell.x, cell.y, cell.z, cell.axis)] == cell then remove(p) else giveBack(p) end
                 end
                 m.hung = nil
             end
@@ -677,7 +742,9 @@ function Floor.chunkLoaded(chunk)
         if here then
             any = true
             for y = cy * 8, cy * 8 + 7 do
-                for x = cx * 8, cx * 8 + 7 do cells[keyOf(x, y, z)] = nil end
+                for x = cx * 8, cx * 8 + 7 do
+                    for axis = 0, 2 do cells[keyOf(x, y, z, axis)] = nil end
+                end
             end
             for ny = cy - 1, cy + 1 do
                 for nx = cx - 1, cx + 1 do
@@ -731,8 +798,8 @@ function Floor.check(c)
     local cell = p.cell
     if not cell then return end
     local square = getCell():getGridSquare(cell.x, cell.y, cell.z)
-    if square and floorObject(square) ~= cell.object then
-        cells[keyOf(cell.x, cell.y, cell.z)] = nil
+    if square and (cell.axis and square:getWall(cell.axis == 2) or not cell.axis and floorObject(square)) ~= cell.object then
+        cells[keyOf(cell.x, cell.y, cell.z, cell.axis)] = nil
         Floor.takeDown(m)
         Floor.add(m)
     end

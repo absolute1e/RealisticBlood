@@ -98,6 +98,13 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
         ui=np.clip(np.floor(qx+u).astype(int),0,2047); vi=np.clip(np.floor(qy+v).astype(int),0,2047); t=T[vi,ui]*ins[...,None]
         t=t*(Z[Y0:Y1,X0:X1]<=(gx+gy)[Y0:Y1,X0:X1]+.02)[...,None]
         A=t[...,3:]/255*a; rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r*lr,g_*lg,b*lb])*a
+    for l in L:
+        if l[0]!='V': continue        # what has become a part of a wall
+        u,v,w,h,PX,PY,a=map(float,l[2:]); X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+w-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+h-cy)*k+H/2)+2)
+        if X0>=X1 or Y0>=Y1: continue
+        if l[1] not in TP: TP[l[1]]=np.asarray(tex(l[1])).astype(float)
+        T=TP[l[1]]; qx=wx[Y0:Y1,X0:X1]-PX; qy=wy[Y0:Y1,X0:X1]-PY; ins=(qx>=0)&(qx<w)&(qy>=0)&(qy<h)
+        t=T[np.clip(np.floor(qy+v).astype(int),0,T.shape[0]-1),np.clip(np.floor(qx+u).astype(int),0,T.shape[1]-1)]*ins[...,None]*a; rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-t[...,3:]/255)+t[...,:3]
     U={(int(float(l[1])),int(float(l[2]))) for l in L if l[0]=='U'}
     if U:
         m=np.isin(ox*100000+oy,[a*100000.+b for a,b in U]); tuft=np.random.RandomState(4).rand(160,160)[(wy/7).astype(int)%160,(wx/2).astype(int)%160]>.45; rgb[m&tuft]=(96,118,52)
@@ -129,7 +136,7 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
             if depth: A=A*(d>=Z[Y0:Y1,X0:X1]-1e-6)[...,None]
             if 'RB_haze' in l[1]:      # 774: the ground times the picture, 1: added
                 c=t[...,:3]/255*np.array([r,g_,b])*(A>0); rgb[Y0:Y1,X0:X1]=(rgb[Y0:Y1,X0:X1]*c if v[21]==774 else c*255)+rgb[Y0:Y1,X0:X1]*(1-A); continue
-            if 'RB_floor' in l[1]: rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r,g_,b])*(A>0); continue
+            if 'RB_floor' in l[1] or 'RB_trail' in l[1]: rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r,g_,b])*(A>0); continue
             rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+np.clip(t[...,:3]*np.array([r,g_,b]),0,255)*A
             continue
         if l[0]!='D': continue

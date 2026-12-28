@@ -11,7 +11,7 @@ local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 local FORMAT = 3
 
 local MATERIAL_NAMES = { "Ceramic", "Metal", "Wood", "Concrete", "Carpet", "Grass", "Dirt", "Gravel", "Sand", "Snow", "Tiles" }
-local KINDS = { "spot", "speck", "wall", "run", "flesh", "burst" }
+local KINDS = { "spot", "speck", "wall", "run", "flesh", "burst", "trail" }
 local TURNED_NAMES = { "burst", "spray", "splash", "seam", "flesh", "speck", "drop", "streak" }
 local POOL_KINDS = { "pool", "rag", "soft" }
 
@@ -138,7 +138,7 @@ function Save.read()
     for i = 1, #d - FACE + 1, FACE do
         local axis = d[i + 4]
         local kind = KINDS[d[i]] or "spot"
-        Store.add({ small = value(d[i + 23]) ~= nil, dryAt = RB.rain, kind = kind, tile = RB.tile(d[i + 1], d[i + 2], d[i + 3]), axis = axis, x = d[i + 5], y = d[i + 6], z = d[i + 7],
+        RB.Faces.restore({ small = value(d[i + 23]) ~= nil, dryAt = RB.rain, kind = kind, tile = RB.tile(d[i + 1], d[i + 2], d[i + 3]), axis = axis, x = d[i + 5], y = d[i + 6], z = d[i + 7],
             bottom = d[i + 8], top = d[i + 9], from = value(d[i + 10]), to = value(d[i + 11]), wall = d[i + 12] == 1,
             rough = d[i + 13] == 1, alpha = d[i + 13] == 1 and 0.85 or 1, along = d[i + 14], across = d[i + 15], angle = d[i + 16], flip = d[i + 17],
             look = d[i + 18], born = now - d[i + 19], appear = d[i + 20], dry = d[i + 21], wait = value(d[i + 22]), fade = value(d[i + 23]), wash = d[i + 24],

@@ -66,19 +66,22 @@ local function cross(r, tile, other, axis, back, x, y, z, solidOnly)
     if edge.hole == "open" and RB.inHole(edge, along, h) then return nil end
     if not back then return "back" end
     local from, to, bottom, hang = nil, nil, tile.z, false
+    local top = edge.top < 1 and tile.z + edge.top or tile.z + 0.97
     if edge.wall then
         local start = axis == 1 and tile.y or tile.x
         from, to = start, start + 1
         if goesOn(tile, axis == 1 and 0 or -1, axis == 1 and -1 or 0, axis) then from = start - 1 end
         if goesOn(tile, axis == 1 and 0 or 1, axis == 1 and 1 or 0, axis) then to = start + 2 end
-        -- Over an empty window blood ends at its upper frame.
-        if edge.hole == "open" and h >= RB.HOLE_HIGH and along > 0.12 and along < 0.88 then
-            bottom, hang = tile.z + RB.HOLE_HIGH + 0.02, true
-        elseif edge.hole == "open" and h > 0.25 then
-            if along <= 0.18 then to = start + 0.18 elseif along >= 0.82 then from = start + 0.82 end
+        -- Around an empty window blood ends at its frame: over it, under it and beside it.
+        if edge.hole == "open" then
+            local over = along > 0.12 and along < 0.88
+            if over and h >= RB.HOLE_HIGH then bottom, hang = tile.z + RB.HOLE_HIGH + 0.02, true
+            elseif over and h <= RB.HOLE_LOW then top = tile.z + RB.HOLE_LOW
+            elseif along <= 0.18 then to = start + 0.18
+            elseif along >= 0.82 then from = start + 0.82 end
         end
     end
-    surface(r, axis, bottom, edge.top < 1 and tile.z + edge.top or tile.z + 0.97, from, to, edge.wall == true, tile.outside or not edge.wall, false, hang, false)
+    surface(r, axis, bottom, top, from, to, edge.wall == true, tile.outside or not edge.wall, false, hang, false)
     r.x, r.y = axis == 1 and tile.x + 0.03 or x, axis == 1 and y or tile.y + 0.03
     return "face"
 end

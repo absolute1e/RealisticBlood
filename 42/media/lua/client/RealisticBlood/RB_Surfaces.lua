@@ -160,6 +160,18 @@ function RB.edge(a, b)
     return edge
 end
 
+-- The same for the west side (axis 1) or the north side (axis 2) of a tile whose blood is on the screen: a door that is opened is seen at once.
+function RB.edgeNow(tile, axis)
+    local at = axis == 2 and "edgeNAt" or "edgeWAt"
+    if tile[at] and RB.now - tile[at] > 0.25 then tile[at] = -100 end
+    local edge = tile.square and edgeOf(tile, axis == 2)
+    if edge == FREE then return nil end
+    return edge
+end
+
+RB.HOLE_LOW = HOLE_LOW
+function RB.besideHole(along) return along <= HOLE_SIDE or along >= 1 - HOLE_SIDE end
+
 -- Blood on the floor stops at walls, closed doors and solid fences, and runs under see-through ones.
 function RB.blocked(a, b)
     local edge = RB.edge(a, b)

@@ -126,7 +126,7 @@ function Store.partner(tile, axis, x, y, z, small)
     local best, bestD = nil, 9
     for i = 1, #c.marks do
         local m = c.marks[i]
-        if m.tile == tile and m.axis == axis and m.small == small and not m.gone and m.kind ~= "run" and m.kind ~= "flesh" then
+        if m.tile == tile and m.axis == axis and m.small == small and not m.gone and m.kind ~= "run" and m.kind ~= "trail" and m.kind ~= "flesh" then
             local d = abs(m.x - x) + abs(m.y - y) + (axis and abs(m.z - z) * 2 or 0)
             if d < bestD then best, bestD = m, d end
         end

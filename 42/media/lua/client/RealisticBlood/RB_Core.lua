@@ -329,11 +329,34 @@ function RB.groundBelow(x, y, z)
 end
 
 
+-- A wall is lit by the light of its four corners. Colours: red in the lowest 8 bits, then green, blue.
+local WALL_CORNERS = { { 0, 3, 4, 7 }, { 0, 1, 4, 5 } }
+local function lightWall(w, square, axis, playerIndex)
+    local r, g, b = 0, 0, 0
+    local corners = WALL_CORNERS[axis]
+    for i = 1, 4 do
+        local c = square:getVertLight(corners[i], playerIndex)
+        if c < 0 then c = c + 4294967296 end
+        r, g, b = r + c % 256, g + floor(c / 256) % 256, b + floor(c / 65536) % 256
+    end
+    w.fr, w.fg, w.fb = r / 1020, g / 1020, b / 1020
+end
+
+-- The light of a wall of a tile. axis 1: its west side, 2: its north side.
+function RB.wallLight(tile, axis, playerIndex)
+    local light = RB.light(tile, playerIndex)
+    if not light[axis] then
+        light[axis] = { r = 0, g = 0, b = 0, fr = 0, fg = 0, fb = 0 }
+        if tile.square then lightWall(light[axis], tile.square, axis, playerIndex) end
+    end
+    return light[axis]
+end
+
 -- Light and visibility of a tile for one player: record with r, g, b, seen.
 function RB.light(tile, playerIndex)
     local light = tile.light[playerIndex]
     if not light then
-        light = { at = -100, r = 0, g = 0, b = 0, fr = 0, fg = 0, fb = 0, seen = false, hidden = 0 }
+        light = { at = -100, r = 0, g = 0, b = 0, fr = 0, fg = 0, fb = 0, seen = false }
         tile.light[playerIndex] = light
     end
     if RB.now - light.at > LIGHT_REFRESH or light.at > RB.now then
@@ -353,8 +376,9 @@ function RB.light(tile, playerIndex)
                 r, g, b = r + c % 256, g + floor(c / 256) % 256, b + floor(c / 65536) % 256
             end
             light.fr, light.fg, light.fb = r / 1020, g / 1020, b / 1020
-            -- Walls the game hides so that the player can be seen: 1 = north, 2 = west, 3 = both.
-            light.hidden = square:getPlayerCutawayFlag(playerIndex, getTimestampMs())
+            for axis = 1, 2 do
+                if light[axis] then lightWall(light[axis], square, axis, playerIndex) end
+            end
         else
             light.seen = false
         end

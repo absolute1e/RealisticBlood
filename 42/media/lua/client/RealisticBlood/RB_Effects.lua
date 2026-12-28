@@ -210,13 +210,14 @@ local function ray(j)
     local stopped = probe.what == "face" or probe.what == "back"
     local way = stopped and probe.t * v or 99
     if stopped and i <= walls and probe.what == "face" and RB.wallsEnabled() and RB.chance(RB.wallAmount()) then
-        if way < 0.5 then
-            Faces.close(probe, RB.rnd(0.36, 0.46) * size, i == 1 and j.chr or nil, max(RB.now, j.at + 0.12))
-        else
-            -- a splash is seen a moment after the shot, also when the wall is near
-            Faces.splash(probe, RB.rnd(0.42, 0.58) * size, max(RB.now, j.at + RB.rnd(0.3, 0.38)))
-        end
-        if walls > 1 then Faces.speck(probe, RB.rnd(0.4, 0.6) * size, RB.bell() * 0.35, RB.bell() * 0.14, nil, max(RB.now, j.at + RB.rnd(0.3, 0.42))) end
+        -- It is on the wall when it has flown there, not sooner and not later, and every part flies at a speed of its own.
+        local own = v * RB.rnd(0.85, 1.35)
+        Path.trace(probe, home, j.x, j.y, j.z, ax * own, ay * own, 0, nil, true)
+        if probe.what ~= "face" then Path.trace(probe, home, j.x, j.y, j.z, ax * v, ay * v, 0, nil, true) end
+        local born = max(RB.now, j.at + probe.t)
+        if way < 0.5 then Faces.close(probe, RB.rnd(0.36, 0.46) * size, i == 1, born)
+        else Faces.splash(probe, RB.rnd(0.42, 0.58) * size, born) end
+        if walls > 1 then Faces.speck(probe, RB.rnd(0.4, 0.6) * size, RB.bell() * 0.35, RB.bell() * 0.14, nil, born + probe.t * RB.rnd(0.05, 0.5)) end
     end
     if kind == 0 then return end
     if j.ground and kind < 3 and RB.chance(0.4) then

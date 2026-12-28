@@ -15,7 +15,7 @@ ok("4 nothing hangs after 1 s",worst<=1,"drops of the burst still up at 1.05 s, 
 local late,early,nowall=0,9,0
 for s=1,20 do seed(100+s) clear() run(0.2) for y=95,106 do wallW(97,y) end Player.x=101 Player.y=100.5 local z=newChr("IsoZombie",98.4,100.5,0) table.insert(Actors,z) z.reaction="ShotHeadFwd" local t0=RB.now hit(Player,z,weapon("none",1,true,false)) run(1.2)
  local b for _,m in ipairs(ALL("f")) do if m.kind=="wall" then b=m.born-t0 end end if b then late=math.max(late,b) early=math.min(early,b) else nowall=nowall+1 end end
-ok("2 splash on the wall",early>=0.28 and late<=0.45 and nowall<=2,string.format("%.2f..%.2f s, without: %d of 20",early,late,nowall))
+ok("2 splash on the wall",early>=0.04 and late<=0.45 and nowall<=2,string.format("%.2f..%.2f s, without: %d of 20",early,late,nowall))
 -- 5: the puddle comes after the fall, grows and stops
 local g0,g1,sz=9,0,0
 for s=1,20 do seed(200+s) clear() run(0.2) local z=newChr("IsoZombie",100.5,100.5,s) table.insert(Actors,z) z.reaction="ShotBelly" hit(Player,z,weapon("none",1,true,false)) z.dead=true fire("OnZombieDead",z) run(1) local before=#ALL("p") local t0=RB.now z.floor=true local b=newChr("body",z.x,z.y,z.angle) b.md=z.md z.gone=true table.insert(Actors,b) fire("OnDeadBodySpawn",b) run(0.05)

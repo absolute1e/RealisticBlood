@@ -2,7 +2,7 @@
 require "RealisticBlood/RB_Wounds"
 
 local RB = RealisticBlood
-local Shapes, Pools, Store, Floor, Meter = RB.Shapes, RB.Pools, RB.Store, RB.Floor, RB.Meter
+local Shapes, Pools, Store, Floor, Meter, Faces = RB.Shapes, RB.Pools, RB.Store, RB.Floor, RB.Meter, RB.Faces
 local sheets = Shapes.sheets
 local Render = {}
 RB.Render = Render
@@ -66,11 +66,11 @@ end
 --   each map chunk, and put together anew when blood was added or has dried a step further, at most one chunk in a frame.
 
 -- Order of drawing. Small marks have layers of their own: they are left out when the camera is far away.
-local FACE, FACE_SMALL, FLOOR, FLOOR_SMALL, POOL_DRY, POOL_WET, POOL_TOP, OVER, GRASS = 1, 2, 3, 4, 5, 6, 7, 8, 9
-local LAYERS = 9
-local SMALL = { [FACE_SMALL] = true, [FLOOR_SMALL] = true, [OVER] = true }
+local FACE, FACE_SMALL, FLOOR, FLOOR_SMALL, POOL_DRY, POOL_WET, POOL_TOP, OVER, GRASS, TRAIL = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+local LAYERS = 10
+local SMALL = { [FLOOR_SMALL] = true, [OVER] = true }      -- not those on walls: there nothing covers up for them
 local FAR_ZOOM = 1.6
-local SECTION = { [FLOOR_SMALL] = "marks", [POOL_TOP] = "puddles", [GRASS] = "marks" }   -- for the counter: what ends with a layer
+local SECTION = { [FLOOR_SMALL] = "marks", [POOL_TOP] = "puddles", [GRASS] = "marks", [TRAIL] = "marks" }   -- for the counter: what ends with a layer
 
 local REST = 0.4          -- seconds between two makings of the same chunk's lists
 local LIGHT_EVERY = 0.5
@@ -80,7 +80,7 @@ local target = nil        -- the set of lists that is being filled
 local tints = {}          -- its tiles, to follow their light
 
 local function newSet()
-    local set = { tiles = {}, seen = {}, hidden = {}, n = 0, built = 0, at = -100, lightAt = 0, nextAt = 0, level = 0 }
+    local set = { tiles = {}, seen = {}, n = 0, built = 0, at = -100, lightAt = 0, nextAt = 0, level = 0 }
     for i = 1, LAYERS do set[i] = { n = 0 } end
     return set
 end
@@ -93,7 +93,25 @@ local function noteTile(set, tile, light)
     tints[tile] = true
     local n = set.n + 1
     set.n = n
-    set.tiles[n], set.seen[n], set.hidden[n] = tile, light.seen, light.hidden
+    set.tiles[n], set.seen[n] = tile, light.seen
+end
+
+-- The wall blood hangs on may not be there: the game cuts walls away so that the player can be seen, and only on the level of the player; a
+-- door is open, a wall was torn down, a window is broken. This is asked for each frame, or the blood would hang in the air for a while.
+-- hole: it is on the glass of a window.
+local frameNow, levelNow, playerNow = 0, 0, 0
+
+local function wallGone(tile, axis, hole)
+    if tile.wallsAt ~= frameNow then
+        tile.wallsAt = frameNow
+        local square = tile.square
+        tile.cut = square and tile.z == levelNow and square:getPlayerCutawayFlag(playerNow, getTimestampMs()) or 0      -- 1 = north, 2 = west, 3 = both
+        for side = 1, 2 do tile[side] = 0 end
+    end
+    if tile.cut == 3 or tile.cut == (axis == 1 and 2 or 1) then return true end
+    if tile[axis] == 0 then tile[axis] = RB.edgeNow(tile, axis) or false end
+    local edge = tile[axis]
+    return not edge or hole and edge.hole == "open"
 end
 
 -- True if a floor above lies over this tile in the picture: one level up is three tiles down the screen.
@@ -103,6 +121,9 @@ local function covered(tile, level)
     end
     return false
 end
+
+-- While blood on a wall is added: its side, and whether it is on the glass of a window. See wallGone.
+local side, glass = nil, false
 
 -- Adds the pieces of a mark with one frame of a sheet. cell: number of the frame's cell in the sheet.
 local function put(layer, sheet, cell, pieces, r, g, b, a, player)
@@ -127,7 +148,7 @@ local function put(layer, sheet, cell, pieces, r, g, b, a, player)
                 e = {}
                 list[n] = e
             end
-            e.t, e.p, e.light = texture, p, light
+            e.t, e.p, e.light, e.side, e.glass = texture, p, light, side, glass
             e.r0, e.g0, e.b0, e.a = r, g, b, a
             if layer >= FLOOR then e.r, e.g, e.b = r * light.fr, g * light.fg, b * light.fb else e.r, e.g, e.b = r * light.r, g * light.g, b * light.b end
             e.u1, e.v1, e.u2, e.v2 = u + p.u1 * du, v + p.v1 * dv, u + p.u2 * du, v + p.v2 * dv
@@ -162,6 +183,68 @@ local function addOverGrass(m, frame, a)
     list.n = n
 end
 
+-- A run: its trail, and while it is on its way the drop in front, one pixel of the picture on one of the map. The pictures are multiplied by their strength.
+local HEAD_W, HEAD_H = 13, 30
+
+local function addPart(m, part, x, y, w, h, u, v, uw, vh, a, light)
+    local texture = Shapes.texture(sheets.trail)
+    if not texture then
+        target.nextAt = 0
+        return
+    end
+    m.pieces = m.pieces or {}
+    local p = m.pieces[part]
+    if not p then
+        p = { tile = m.tile, x = m.x + 0.06, y = m.y + 0.06, z = m.z }      -- in front of its upper end, the nearest point
+        m.pieces[part] = p
+    end
+    p.x1, p.y1, p.x2, p.y2, p.x3, p.y3, p.x4, p.y4 = x, y, x + w, y, x + w, y + h, x, y + h
+    local list = target[TRAIL]
+    local n = list.n + 1
+    list.n = n
+    local e = list[n]
+    if not e then
+        e = {}
+        list[n] = e
+    end
+    e.t, e.p, e.light, e.side, e.glass = texture, p, light, side, glass
+    e.r0, e.g0, e.b0, e.a = a, a, a, a
+    e.r, e.g, e.b = a * light.fr, a * light.fg, a * light.fb
+    e.u1, e.v1, e.u2, e.v2 = u / 1024, v / 256, (u + uw) / 1024, v / 256
+    e.u3, e.v3, e.u4, e.v4 = e.u2, (v + vh) / 256, e.u1, (v + vh) / 256
+end
+
+local function putTrail(m, pi)
+    local tile = m.tile
+    if tile.z < target.level and covered(tile, target.level) then return end
+    local light = RB.wallLight(tile, m.axis, pi)
+    local left, top, whole = Faces.place(m)
+    local w = Floor.TRAIL_W
+    if not m.run then
+        local part = 0
+        return Floor.layers(m, function(_, frame, a)
+            part = part + 1
+            local u, v = Floor.trail(m.look, frame, whole)
+            addPart(m, part, left, top, w, whole, u, v, w, whole, a, light)
+        end)
+    end
+    local a = (1 - RB.washed(m, tile)) * m.alpha
+    if a < 0.01 then return end
+    local length = min(whole, m.len * 192)
+    if length > 1 then
+        -- the lower end of the picture is the foot of the wall: it is uncovered from above
+        local u, v = Floor.trail(m.look, 0, whole)
+        addPart(m, 1, left, top, w, length, u, v, w, length, a, light)
+    end
+    -- The drop gathers first. It pulls a tail that gets as thin as the trail; the tail does not reach over the place where it began.
+    local size = m.wait1 > 0 and max(0.35, min(1, 1 - m.wait0 / m.wait1)) or 1
+    local down = min(top + whole + 1, top + length + 4)
+    local high = min(HEAD_H, down - top + 1) / HEAD_H
+    local cx = left + w / 2
+    addPart(m, 2, cx - HEAD_W * size / 2, down - HEAD_H * high * size, HEAD_W * size, HEAD_H * high * size, m.look * (HEAD_W + 1), Floor.TRAIL_H + 2 + HEAD_H * (1 - high),
+        HEAD_W, HEAD_H * high, a, light)
+end
+
 -- Whether a point can be on the screen at the present zoom. The camera may be some tiles off the player.
 local halfWide, halfHigh, zoomNow = 30, 30, 1
 
@@ -187,7 +270,7 @@ local function drawAll(list)
         local e = list[i]
         local p = e.p
         local x1, y1, x3, y3 = p.x1 + sx, p.y1 + sy, p.x3 + sx, p.y3 + sy
-        if (x1 > -40 or x3 > -40) and (x1 < right or x3 < right) and (y1 > -40 or y3 > -40) and (y1 < low or y3 < low) then
+        if not (e.side and wallGone(p.tile, e.side, e.glass)) and (x1 > -40 or x3 > -40) and (x1 < right or x3 < right) and (y1 > -40 or y3 > -40) and (y1 < low or y3 < low) then
             drawn = drawn + 1
             anchor:render(carrier, p.x, p.y, p.z, north, 0, 0, clear, false)
             renderer:renderPoly(e.t, x1, y1, p.x2 + sx, p.y2 + sy, x3, y3, p.x4 + sx, p.y4 + sy,
@@ -197,9 +280,9 @@ local function drawAll(list)
     Meter.quads = Meter.quads + drawn
 end
 
--- The pictures of layer GRASS are multiplied by their strength already.
+-- The pictures of the layers GRASS and TRAIL are multiplied by their strength already.
 local function drawList(list, layer)
-    if layer ~= GRASS or list.n == 0 then return drawAll(list) end
+    if layer ~= GRASS and layer ~= TRAIL or list.n == 0 then return drawAll(list) end
     getRenderer():glBlendFunc(1, 771)
     drawAll(list)
     getRenderer():glBlendFunc(770, 771)
@@ -291,13 +374,7 @@ end
 
 ---------------------------------------------------------------- walls and sides of things
 
-local function putFace(m, pi)
-    if m.kind == "run" and m.len < 0.01 then return end
-    local light = RB.light(m.tile, pi)
-    if target ~= live then noteTile(target, m.tile, light) end
-    if not light.seen then return end
-    -- The wall itself is hidden so that the player can be seen: hide its blood as well.
-    if m.wall and (light.hidden == 3 or light.hidden == (m.axis == 1 and 2 or 1)) then return end
+local function drawFace(m, pi)
     local stage = RB.stage(m)
     if stage == false then Store.remove(m) end
     if not stage then return end
@@ -314,6 +391,29 @@ local function putFace(m, pi)
         else put(layer, sheet, look + LAST * sheet.count, pieces, colours.dry[1], colours.dry[2], colours.dry[3], alpha * stage.dry, pi) end
     end
     if stage.fresh then putFrame(layer, sheet, look, stage.fresh, LAST, pieces, colours.wet, alpha, pi, m.small and stage.dry > 0) end
+end
+
+local function putFace(m, pi)
+    if m.kind == "run" and m.len < 0.01 then return end
+    local light = RB.light(m.tile, pi)
+    if target ~= live then noteTile(target, m.tile, light) end
+    if not light.seen then return end
+    side = m.wall and m.axis or nil
+    if m.wall and not m.glassAt then
+        local edge = RB.edgeNow(m.tile, m.axis)
+        m.glassAt = edge and RB.inHole(edge, m.axis == 1 and m.y - m.tile.y or m.x - m.tile.x, m.z - m.tile.z) and "glass" or "wall"
+    end
+    glass = m.glassAt == "glass"
+    if m.kind == "trail" then
+        local left = putTrail(m, pi)
+        side, glass = nil, false
+        if left == false then return Store.remove(m) end
+        local stage = target ~= live and RB.stage(m)
+        if stage then planNext(m, stage) end
+        return
+    end
+    drawFace(m, pi)
+    side, glass = nil, false
 end
 
 local function putMark(m, pi)
@@ -410,12 +510,12 @@ local function make(c, set, pi, level)
     end
 end
 
--- The light of the tiles changes all the time, and so do the walls that are hidden.
+-- The light of the tiles changes all the time.
 local function relight(c, set, pi)
     set.lightAt = RB.now + LIGHT_EVERY * RB.rnd(0.8, 1.2)
     for i = 1, set.n do
         local light = RB.light(set.tiles[i], pi)
-        if light.seen ~= set.seen[i] or light.hidden ~= set.hidden[i] then
+        if light.seen ~= set.seen[i] then
             set.nextAt = 0
             return
         end
@@ -467,7 +567,7 @@ local function makeLive(view, pi)
     target, live.level = live, view.pz
     for i = 1, LAYERS do live[i].n = 0 end
     local list = Store.live()
-    local laying = 3        -- marks to be laid on the map in this frame at most: it is the costly part
+    local laying = 6        -- marks to be laid on the map in this frame at most: it is the costly part
     local n, count = 0, #list
     for i = 1, count do
         local m = list[i]
@@ -500,8 +600,8 @@ local function makeLive(view, pi)
         if keep then
             n = n + 1
             list[n] = m
-            if onScreen and RB.now >= m.born and (m.pieces or m.onGrass or m.kind == "run" or laying > 0) then
-                if not m.pieces and not m.onGrass then laying = laying - 1 end
+            if onScreen and RB.now >= m.born and (m.pieces or m.onGrass or m.kind == "run" or m.kind == "trail" or laying > 0) then
+                if not m.pieces and not m.onGrass and m.kind ~= "trail" then laying = laying - 1 end
                 if m.isPool then putPool(m, pi) else putMark(m, pi) end
             end
         end
@@ -521,6 +621,7 @@ end
 
 function Render.lying(pi, px, py, pz)
     prepare()
+    frameNow, levelNow, playerNow = frameNow + 1, pz, pi
     local view = views[pi]
     if not view then
         view = { chunks = {}, at = -100, px = 0, py = 0, pz = 0, turn = 0 }

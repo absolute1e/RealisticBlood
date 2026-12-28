@@ -6,7 +6,7 @@ local function reload(cx,cy) for x=cx*8,cx*8+7 do for y=cy*8,cy*8+7 do getCell()
 -- the chunks come back one after another, as when driving
 for r=1,3 do for cx=11,13 do for cy=11,13 do reload(cx,cy) fr(2) end end end fr(400)
 local function count() local n=0 R.Store.each(false,function(m) if m.hung and #m.hung>0 then n=n+1 end end) return n end
-ok("no error while chunks load",errs==0,errs,first) ok("everything is on the floor again",R.Floor.count>=c0*.97,"walls",walls,"floor",floorN,"pieces",c0,R.Floor.count) local onWall=0 R.Store.each(false,function(m) if (m.axis or m.height) and m.hung then onWall=onWall+1 end end) ok("nothing of walls and tables on the floor",onWall==0,onWall)
+ok("no error while chunks load",errs==0,errs,first) ok("everything is on the floor again",R.Floor.count>=c0*.97,"walls",walls,"floor",floorN,"pieces",c0,R.Floor.count) local onWall=0 R.Store.each(false,function(m) if (m.axis and m.kind~="trail" or m.height) and m.hung then onWall=onWall+1 end end) ok("nothing of walls and tables on the floor",onWall==0,onWall)
 -- one bad mark must not stop the others, and is not lost
 local bad R.Store.each(false,function(m) if not bad and not m.axis and not m.height and m.hung then bad=m end end) local t=bad.size bad.size=99 reload(math.floor(bad.x/8),math.floor(bad.y/8)) errs=0 fr(300) local waits=0 R.Store.each(false,function(m) if not m.axis and not m.height and not m.hung and not m.noFloor then waits=waits+1 end end) ok("a bad mark does not stop the queue",errs==0 and waits==0 and not bad.gone,errs,waits) bad.size=t
 -- marks made or restored while the map is not there: wait and appear with it

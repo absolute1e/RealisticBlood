@@ -39,6 +39,9 @@ function Sq:HasStairs() return World.stairs[self.k]==true end
 function Sq:isOutside() return true end
 -- World.edges["W"..k] = list of {class=,flags={},props={},open=,...}
 World.edges={}
+function attachable(o,sq) local at={} local al={size=function() return #at end,get=function(_,i) assert(at[i+1]) return at[i+1] end,indexOf=function(_,q) for i=1,#at do if at[i]==q then return i-1 end end return -1 end}
+ o.AttachExistingAnim=function(_,spr,ox,oy,a,b,c,d,tint) local r=spr.tex local pr=spr:getProperties() assert(r and ox==0 and oy==0 and tint and r.ox and pr:has('WallOverlay') and (pr:has('attachedN') or pr:has('attachedW')) and not pr:has('FloorOverlay'),'wall piece') local i={spr=spr,alpha=1} i.SetAlpha=function(s,v) assert(v>=0 and v<=1) s.alpha=v end i.SetTargetAlpha=function() end at[#at+1]=i Hangs=(Hangs or 0)+1 sq.dirty=true end
+ o.getAttachedAnimSprite=function() return al end o.RemoveAttachedAnim=function(_,i) assert(at[i+1]) table.remove(at,i+1) sq.dirty=true end return at end
 local function edgeObj(e,d) local o={class=e.class or "IsoObject"} local flags=e.flags or {} local props=e.props or {}
  o.getProperties=function() return {get=function(_,n) return props[n] end,has=function(_,f) assert(f) return flags[f]==true or flags[string.gsub(f,"[NW]$","")]==true and string.sub(f,-1)==d end} end
  o.isTableSurface=function() return false end o.getSurfaceOffsetNoTable=function() return 0 end o.getContainer=function() return nil end
@@ -69,7 +72,10 @@ function Sq:getMovingObjects() local l={} for _,a in ipairs(Actors) do if a.clas
 BodyScans=0
 function Sq:getStaticMovingObjects() BodyScans=BodyScans+1 local l={} for _,a in ipairs(Actors) do if a.class=="body" and not a.gone and floor(a.x)==self.x and floor(a.y)==self.y and floor(a.z)==self.z then l[#l+1]=a end end return {size=function() return #l end,get=function(_,i) return l[i+1] end} end
 function Sq:getX() return self.x end function Sq:getY() return self.y end function Sq:getZ() return self.z end
-function Sq:getPlayerCutawayFlag(p,t) assert(t) return World.cut end
+function Sq:getPlayerCutawayFlag(p,t) assert(t) if type(World.cut)=='function' then return World.cut(self.x,self.y,self.z) end return World.cut end
+-- the object a wall is, with what hangs on it; a new one when the wall was built anew
+function Sq:getWall(north) local d=north and 'N' or 'W' local e=World.walls[d..self.k] and {flags={cut=true,collide=true}} or nil for _,q in ipairs(World.edges[d..self.k] or {}) do if q.flags and (q.flags.cut or q.flags['cut'..d]) then e=e or q end end
+ if not e then self['w'..d]=nil return nil end local o=self['w'..d] if o then return o end o=edgeObj(e,d) o.at=attachable(o,self) self['w'..d]=o return o end
 function getTimestampMs() return math.floor(nanos()/1e6) end
 function Sq:getApparentZ(fx,fy) return self.z+(1-fy) end
 function Sq:isBlockedTo(o)
@@ -94,7 +100,7 @@ function cell:getZombieList() local l={} for _,a in ipairs(Actors) do if a.class
 function getCell() return cell end
 function wallW(x,y) World.walls["W"..k(x,y,0)]=true end
 function wallN(x,y) World.walls["N"..k(x,y,0)]=true end
-Tex={} function getTexture(n) if Tex[n] then return Tex[n] end Tex[n]={isReady=function() return not TexLate end,path=n,split=function(_,nm,x,y,w,h) assert(nm=='RB_piece') return {splitIcon=function() LastIcon={path=n,r={x,y,w,h},setRegion=function(s,x,y,w,h) assert(w>0 and h>0 and w<=128 and h<=64 and x>=0 and y>=0 and x+w<=2048 and y+h<=2048 and x==floor(x) and y==floor(y),'region') s.r={x,y,w,h} Regions=(Regions or 0)+1 end} return LastIcon end} end,getWidth=function() return 128 end,getHeight=function() return 64 end,getOffsetX=function() return 0 end,getOffsetY=function() return 0 end} return Tex[n] end
+Tex={} function getTexture(n) if Tex[n] then return Tex[n] end Tex[n]={isReady=function() return not TexLate end,path=n,split=function(_,nm,x,y,w,h) assert(nm=='RB_piece') return {splitIcon=function() LastIcon={path=n,r={x,y,w,h},setOffsetX=function(s,v) assert(v==floor(v)) s.ox=v end,setOffsetY=function(s,v) assert(v==floor(v)) s.oy=v end,setRegion=function(s,x,y,w,h) assert(w>0 and h>0 and w<=128 and (h<=64 or h<=194 and string.find(n,'RB_trail')) and x>=0 and y>=0 and x+w<=2048 and y+h<=2048 and x==floor(x) and y==floor(y),'region') s.r={x,y,w,h} Regions=(Regions or 0)+1 end} return LastIcon end} end,getWidth=function() return 128 end,getHeight=function() return 64 end,getOffsetX=function() return 0 end,getOffsetY=function() return 0 end} return Tex[n] end
 KINDS={mesh={flags={cut=true,collide=true,transparent=true,TallHoppable=true,SpearOnlyAttackThrough=true},props={Material="MetalWire",FenceTypeHigh="Metal"}},
  wire={flags={Hoppable=true,collide=true,cut=true},props={FenceTypeLow="Barbwire",Material="Wood"}},
  wood={flags={cut=true,collide=true,TallHoppable=true},props={FenceTypeHigh="Wood",Material="Wood",MaterialType="Wood_Solid"}},
@@ -170,7 +176,7 @@ Anchor=nil CAMX,CAMY=-959.6,5860.3
 IsoSpriteInstance={new=function(sp) return {setScale=function() end,render=function(s,obj,x,y,z,dir,ox,oy,c,prep) assert(MaskOff,"mask") assert(obj==Carrier and Carrier.out,"carrier") assert(c.a==0) assert(x==x and y==y and z==z) Anchor=x+y+2*z end} end}
 local function num(v) assert(type(v)=="number" and v==v and v>-1e8 and v<1e8,"bad number") return v end
 Blend=770 Renderer={glBlendFunc=function(_,a,b) assert(b==771) Blend=a end,glDepthMask=function(_,v) MaskOff=not v end,renderPoly=function(_,t,x1,y1,x2,y2,x3,y3,x4,y4,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4)
- assert(MaskOff and Anchor,"no anchor") Draws=Draws+1 if string.find(t.path,'RB_haze') then assert(Blend==774 or Blend==1,'blend') else assert((Blend==1)==(string.find(t.path,'RB_floor')~=nil) and Blend~=774,'blend') end num(x1) num(y4) num(x3) num(y2) num(v4) assert(a>0 and a<=1.001 and r<=1.5,"colour") assert(u1>=-0.001 and u1<=1.001 and v3>=-0.001 and v3<=1.001,"uv")
+ assert(MaskOff and Anchor,"no anchor") Draws=Draws+1 if string.find(t.path,'RB_haze') then assert(Blend==774 or Blend==1,'blend') else assert((Blend==1)==(string.find(t.path,'RB_floor')~=nil or string.find(t.path,'RB_trail')~=nil) and Blend~=774,'blend') end num(x1) num(y4) num(x3) num(y2) num(v4) assert(a>0 and a<=1.001 and r<=1.5,"colour") assert(u1>=-0.001 and u1<=1.001 and v3>=-0.001 and v3<=1.001,"uv")
  if Record then emit("Y",t.path,x1+CAMX,y1+CAMY,x2+CAMX,y2+CAMY,x3+CAMX,y3+CAMY,x4+CAMX,y4+CAMY,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4,Anchor,Blend) end Anchor=nil end}
 function getCameraOffX() return CAMX end function getCameraOffY() return CAMY end
 function getPlayerScreenLeft() return 0 end function getPlayerScreenTop() return 0 end
@@ -191,7 +197,8 @@ function shot(name) settle() snap(name) end
 function snap(name)
  openOut(name) Record=true
  for _,s in ipairs(World.stains) do emit("S",s.x,s.y,s.z,s.t) end
- for w in pairs(World.walls) do emit("W",w) end
+ for w in pairs(World.walls) do local d,x,y=string.match(w,'^(%a)(%d+),(%d+)') local c=type(World.cut)=='function' and World.cut(tonumber(x),tonumber(y),0) or World.cut==0 and 0 or World.cut if c~=3 and c~=(d=='N' and 1 or 2) then emit("W",w) end end
+ for kk,q in pairs(squares) do for i,d in ipairs({'W','N'}) do local c=q:getPlayerCutawayFlag(0,1) if q['w'..d] and c~=3 and c~=(d=='N' and 1 or 2) then for _,p in ipairs(q['w'..d].at) do local t=p.spr.tex if p.alpha>0 then emit('V',t.path,t.r[1],t.r[2],t.r[3],t.r[4],(q.x-q.y)*64-64+t.ox,(q.x+q.y)*32-q.z*192-192+t.oy,p.alpha) end end end end end
  for _,s in ipairs(World.wallstains) do emit("P",s.flag,s.x,s.y) end
  for m,v in pairs(World.mat) do emit("M",m,v) end emit("F",World.snow and "Snow" or World.defaultMat) for t in pairs(World.solidObj) do emit("T",t,69) end for t in pairs(World.trees) do emit("R",t) end for t in pairs(World.fence) do emit("E",t) end
  for t,h in pairs(World.tables) do emit("T",t,h) end
