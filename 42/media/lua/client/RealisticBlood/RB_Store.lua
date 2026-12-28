@@ -50,6 +50,7 @@ end
 function Store.remove(m)
     if m.gone then return end
     m.gone = true
+    if m.hung then RB.Floor.takeDown(m) end
     local list = m.isPool and pools or marks
     list.n = list.n - 1
     if not m.isPool then countOnTile(m, -1) end
@@ -57,28 +58,21 @@ function Store.remove(m)
     Store.changed(m.chunk)
 end
 
+-- Makes room for some new marks: the oldest go, small ones before large ones, and only where they are not on the screen.
 local function trim(list, limit)
-    -- the oldest go first; those that may vanish do so by themselves, only sooner
-    local i = list.first
-    local over = list.n - limit
-    while i <= list.last and over > 0 do
-        local m = list[i]
-        if not m.gone then
-            over = over - 1
-            if m.fade and not m.hurried and over < limit * 0.15 then
-                RB.hurry(m)
-                if m.hurried then
-                    Store.trimmed = Store.trimmed + 1
-                    Store.changed(m.chunk)
-                end
-            elseif not m.hurried then
+    local over = list.n - limit + 60
+    for pass = 1, 2 do
+        for i = list.first, list.last do
+            if over <= 0 then break end
+            local m = list[i]
+            if m and not m.gone and (pass == 2 or m.small) and (m.chunk.seenAt or -100) < RB.now - 2 then
+                over = over - 1
                 Store.trimmed = Store.trimmed + 1
                 Store.remove(m)
             end
         end
-        i = i + 1
     end
-    while list.first <= list.last and list[list.first].gone do
+    while list.first <= list.last and (not list[list.first] or list[list.first].gone) do
         list[list.first] = nil
         list.first = list.first + 1
     end
@@ -116,8 +110,8 @@ function Store.add(m)
     live[#live + 1] = m
     if m.isPool then Store.madePools = Store.madePools + 1 else Store.made = Store.made + 1 end
     if not m.isPool then countOnTile(m, 1) end
-    local limit = m.isPool and RB.limits().pools or RB.limits().marks
-    if list.n > limit then trim(list, limit) end
+    local limit = m.isPool and RB.MOST_POOLS or RB.MOST_MARKS
+    if list.n > limit and list.n % 20 == 0 then trim(list, limit) end
     return m
 end
 

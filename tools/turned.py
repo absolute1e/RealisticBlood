@@ -58,15 +58,10 @@ for i in order:
     place[i]=(len(sheets)-1,cur['x'],cur['y'],w,h); cur['x']+=tw; cur['h']=max(cur['h'],h)
 os.makedirs(OUT,exist_ok=True)
 for n,s in enumerate(sheets):
-    img=s['img']; a=img[...,3].astype(float); l=img[...,0].astype(float)
-    if n<99:
-        # keep the grey where the picture is clear, or filtering would darken the edges; fewer values pack better
-        m=a>2
-        for _ in range(2):
-            q=np.zeros_like(l); c=np.zeros_like(l)
-            for dy,dx in((0,1),(0,-1),(1,0),(-1,0)): mm=np.roll(m,(dy,dx),(0,1)); q+=np.roll(l,(dy,dx),(0,1))*mm; c+=mm
-            f=(~m)&(c>0); l[f]=q[f]/c[f]; m|=f
-        grey=np.round(np.where(m,l,178)/8)*8; out=np.dstack([np.clip(grey,0,255)]*3+[np.round(a/5)*5]).astype(np.uint8)
+    # The floor of the game is drawn with colours that are multiplied by their alpha already. It does that itself for its own
+    # tiles when it loads them, but not for the pictures of a mod, so it is done here.
+    img=s['img']; a=np.round(img[...,3]/5.)*5; grey=np.round(img[...,0].astype(float)*a/255/4)*4
+    out=np.dstack([np.clip(grey,0,255)]*3+[a]).astype(np.uint8)
     p=os.path.join(OUT,'RB_floor_%d.png'%n); Image.fromarray(out).save(p,optimize=True); print(p,os.path.getsize(p)//1024,'KB')
 lines=['-- Made by tools/turned.py: where each turned picture is. Sheet, x, y, width, height of its first frame (the others stand to the','-- right of it, one pixel apart), and its place from the middle of the mark in pixels.','require "RealisticBlood/RB_Core"','','RealisticBlood.TURNED = {']
 for k,d in KINDS.items():

@@ -20,6 +20,7 @@ Shapes.sheets = {
     spot = sheet("spot", 1024, 1024, 64, 64, 16),       -- 0-7 fell from above, 8-15 flew in along +x
     speck = sheet("speck", 1024, 2048, 128, 128, 8),    -- a scatter of fine dots, thinning out along +x
     burst = sheet("burst", 2048, 1536, 192, 96, 8),     -- what a whole hit leaves: a fan of blots and dots along +x
+    spray = sheet("spray", 2048, 1536, 192, 96, 8),     -- thinner: what flies furthest
     wall = sheet("wall", 1024, 2048, 128, 128, 8),      -- dark middle, pale halo, blots and dots
     run = sheet("run", 256, 2048, 32, 128, 8),
     mist = sheet("mist", 1024, 2048, 128, 128, 8),
@@ -160,10 +161,8 @@ end
 -- closer. So a large mark is cut into strips of nearly equal depth, and each lies just above its nearest
 -- point: enough to be seen, and too little to show through bodies and walls.
 
-local STRIP = 0.34
--- On open floor, with no wall or furniture near that blood could show through, the strips are wider. The player is
--- drawn before the blood, so near the player's feet they must not be too wide; everybody else is drawn after it.
-local FINE, COARSE = 0.6, 1.25
+local STRIP = 0.3
+local WALL_STRIP = 0.75   -- on a wall nothing but furniture can stand in front of it
 local ABOVE = 0.015
 
 local function nearest(poly, a, b)
@@ -262,8 +261,8 @@ local function isOpen(home, x0, x1, y0, y1)
 end
 
 -- Lays a picture on the floor around (x, y). home: the tile the blood comes from; what cannot be reached
--- from there, behind a wall or under furniture, stays clean. height: lies on furniture at that height. coarse: far from the player.
-function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height, coarse)
+-- from there, behind a wall or under furniture, stays clean. height: lies on furniture at that height.
+function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height)
     local list = {}
     set(shape, x, y, along, across, dx, dy, flip)
     if height then
@@ -276,7 +275,7 @@ function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height, coarse)
     local y0, y1 = nearest(shape, 0, 1)
     if isOpen(home, floor(x0), floor(x1 + 0.3), floor(y0), floor(y1 + 0.3)) then
         ground = home
-        addStrips(list, shape, 1, 1, home, onFloor, 0.02, coarse and COARSE or FINE)
+        addStrips(list, shape, 1, 1, home, onFloor, 0.02)
         return list
     end
     for ty = floor(y0), floor(y1) do
@@ -312,6 +311,6 @@ function Shapes.onWall(tile, axis, x, y, z, along, across, angle, flip, m)
     plane = axis == 1 and x or y
     set(shape, u, z * METRES, along, across, cos(angle), sin(angle), flip)
     cutBox(shape, tilePart, m.from or -99999999, m.to or 99999999, m.bottom * METRES, (m.top or 99) * METRES)
-    addStrips(list, tilePart, 1, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05)
+    addStrips(list, tilePart, 1, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, WALL_STRIP)
     return list
 end

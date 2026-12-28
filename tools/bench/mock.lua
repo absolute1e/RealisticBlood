@@ -44,9 +44,15 @@ local function edgeObj(e,d) local o={class=e.class or "IsoObject"} local flags=e
  o.isTableSurface=function() return false end o.getSurfaceOffsetNoTable=function() return 0 end o.getContainer=function() return nil end
  o.isNorth=function() return d=="N" end o.isDoor=function() return e.door==true end o.IsOpen=function() return e.open==true end o.isSmashed=function() return e.smashed==true end
  o.isDestroyed=function() return false end o.isBarricaded=function() return e.barricaded==true end return o end
-local function obj(mat,h,solid,table_,cont) return {getProperties=function() return {get=function(_,n) return n=="FootstepMaterial" and mat or nil end,has=function(_,f) return (f=="solid" and solid=="solid") or (f=="solidtrans" and solid=="solidtrans") end} end,
+local function obj(mat,h,solid,table_,cont,fl) return {isFloorObj=fl,getProperties=function() return {get=function(_,n) return n=="FootstepMaterial" and mat or nil end,has=function(_,f) return (fl and f=="solidfloor") or (f=="solid" and solid=="solid") or (f=="solidtrans" and solid=="solidtrans") end} end,
  isTableSurface=function() return table_==true end,getSurfaceOffsetNoTable=function() return h or 0 end,getContainer=function() return cont end} end
-function Sq:getObjects() local l={obj(World.mat[self.k] or World.defaultMat)}
+function Sq:floorObj() if not self.solid then return nil end if not self.fo then local o=obj(nil,0,nil,false,nil,true) local at={} local sq=self
+  o.getProperties=function() return {get=function(_,n) return n=="FootstepMaterial" and (World.mat[sq.k] or World.defaultMat) or nil end,has=function(_,f) return f=="solidfloor" end} end
+  local al={size=function() return #at end,get=function(_,i) assert(at[i+1]) return at[i+1] end,indexOf=function(_,q) for i=1,#at do if at[i]==q then return i-1 end end return -1 end}
+  o.at=at o.AttachExistingAnim=function(_,spr,ox,oy,a,b,c,d,tint) assert(spr.tex and ox==floor(ox) and oy==floor(oy) and tint) local i={spr=spr,sx=-ox,sy=-oy,alpha=1,tint=tint} i.SetAlpha=function(s,v) assert(v>=0 and v<=1) s.alpha=v end i.SetTargetAlpha=function() end at[#at+1]=i Hangs=(Hangs or 0)+1 sq.dirty=true end
+  o.getAttachedAnimSprite=function() return al end o.RemoveAttachedAnim=function(_,i) assert(at[i+1]) table.remove(at,i+1) sq.dirty=true end self.fo=o end return self.fo end
+function Sq:getFloor() return self:floorObj() end function Sq:invalidateRenderChunkLevel(f) assert(f) Invalid=(Invalid or 0)+1 end FBORenderChunk={DIRTY_REDRAW=1024}
+function Sq:getObjects() local l={} if self.solid then l[1]=self:floorObj() else l[1]=obj(World.mat[self.k] or World.defaultMat) end
   if World.tables[self.k] then l[#l+1]=obj(nil,World.tables[self.k],"solidtrans",true,nil) end
   if World.solidObj[self.k] then l[#l+1]=obj(nil,0,"solid",false,{}) end
   for _,d in ipairs{"W","N"} do
@@ -86,7 +92,7 @@ function cell:getZombieList() local l={} for _,a in ipairs(Actors) do if a.class
 function getCell() return cell end
 function wallW(x,y) World.walls["W"..k(x,y,0)]=true end
 function wallN(x,y) World.walls["N"..k(x,y,0)]=true end
-Tex={} function getTexture(n) if Tex[n] then return Tex[n] end Tex[n]={isReady=function() return not TexLate end,path=n,getWidth=function() return 128 end,getHeight=function() return 64 end,getOffsetX=function() return 0 end,getOffsetY=function() return 0 end} return Tex[n] end
+Tex={} function getTexture(n) if Tex[n] then return Tex[n] end Tex[n]={isReady=function() return not TexLate end,path=n,split=function(_,nm,x,y,w,h) assert(nm=='RB_piece') return {splitIcon=function() LastIcon={path=n,r={x,y,w,h},setRegion=function(s,x,y,w,h) assert(w>0 and h>0 and w<=128 and h<=64 and x>=0 and y>=0 and x+w<=2048 and y+h<=2048 and x==floor(x) and y==floor(y),'region') s.r={x,y,w,h} Regions=(Regions or 0)+1 end} return LastIcon end} end,getWidth=function() return 128 end,getHeight=function() return 64 end,getOffsetX=function() return 0 end,getOffsetY=function() return 0 end} return Tex[n] end
 KINDS={mesh={flags={cut=true,collide=true,transparent=true,TallHoppable=true,SpearOnlyAttackThrough=true},props={Material="MetalWire",FenceTypeHigh="Metal"}},
  wire={flags={Hoppable=true,collide=true,cut=true},props={FenceTypeLow="Barbwire",Material="Wood"}},
  wood={flags={cut=true,collide=true,TallHoppable=true},props={FenceTypeHigh="Wood",Material="Wood",MaterialType="Wood_Solid"}},
@@ -115,6 +121,10 @@ function Chr:getCurrentSquare() return self:getSquare() end
 function Chr:getStaticMovingObjectIndex() return self.gone and -1 or 0 end
 function Chr:getSquare() if self.gone then return nil end return cell:getGridSquare(floor(self.x),floor(self.y),floor(self.z)) end
 function Chr:getModData() self.md=self.md or {} return self.md end
+function Chr:hasAnimationPlayer() return self.noModel~=true end
+-- horizontal place of the bones: lean = how far the head is ahead of the feet
+function Chr:bonePos(b) local part=({[6]=1,[4]=.75,[3]=.55,[21]=.25})[b] assert(part,"bone "..tostring(b)) local d=(self.floor and (self.front and .66 or -.66) or (self.lean or 0))*part local a=self.angle return self.x+math.cos(a)*d,self.y+math.sin(a)*d end
+function Chr:DoSwingCollisionBoneCheck(z,b,r) BoneAsks=(BoneAsks or 0)+1 if z.badBones then error("no such bone") end local x,y=z:bonePos(b) return (x-self.x)^2+(y-self.y)^2<r*r end
 function Chr:getVehicle() return self.vehicle end
 function Chr:getPlayerNum() return 0 end function Chr:isLocalPlayer() return true end
 function Chr:addBlood(p,a,b,c) assert(p) self.blood=(self.blood or 0)+1 self.parts=(self.parts or '')..p..' ' end
@@ -136,7 +146,7 @@ function weapon(cat,dmg,ranged,falloff) return {getFullType=function() return 'B
 Draws=0 Record=false
 local masks=0
 IsoSpriteManager={instance={}}
-IsoSprite={CreateSprite=function() return {LoadSingleTexture=function(s,p) s.path=p end} end}
+IsoSprite={CreateSprite=function() return {LoadSingleTexture=function(s,p) s.path=p if p=='RB_piece_Icon' then s.tex=LastIcon end end} end}
 Anchor=nil CAMX,CAMY=-959.6,5860.3
 IsoSpriteInstance={new=function(sp) return {setScale=function() end,render=function(s,obj,x,y,z,dir,ox,oy,c,prep) assert(MaskOff,"mask") assert(obj==Carrier and Carrier.out,"carrier") assert(c.a==0) assert(x==x and y==y and z==z) Anchor=x+y+2*z end} end}
 local function num(v) assert(type(v)=="number" and v==v and v>-1e8 and v<1e8,"bad number") return v end
@@ -168,6 +178,7 @@ function snap(name)
  for t,h in pairs(World.tables) do emit("T",t,h) end
  for _,a in ipairs(Actors) do if not a.gone then emit("A",a.class,a.x,a.y,a.z,a.angle,(a.floor or a.class=="body") and 1 or 0,a.front and 1 or 0) end end
  for key,l in pairs(World.edges) do emit("K",key,l.kind) end if World.roof then emit("Q",World.roof) end
+ for kk,q in pairs(squares) do if q.fo then for n,i in ipairs(q.fo.at) do local t=i.spr.tex local L=q:getLightInfo(0) if i.alpha>0 then emit("X",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,i.tint.r,i.tint.g,i.tint.b,i.alpha,L:getR(),L:getG(),L:getB()) end end end end
  emit("G") fire("RenderOpaqueObjectsInWorld",0,1,1,0) emit("O") fire("OnPostRender") Record=false openOut("/dev/null") end
 function die(z,delay,front) z.dead=true fire("OnZombieDead",z) run(delay or 1) z.floor=true run(0.5)
  local b=newChr("body",z.x,z.y,z.angle) b.front=front b.md={} for k2,v in pairs(z:getModData()) do b.md[k2]=v end z.gone=true

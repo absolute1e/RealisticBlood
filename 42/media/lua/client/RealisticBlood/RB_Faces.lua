@@ -61,7 +61,7 @@ local function makePlace(h)
             old = old or m
         end
     end
-    if n >= RB.limits().onFace then Store.remove(old) end
+    if n >= 10 then Store.remove(old) end
 end
 
 -- The mark of a whole splash: dark middle, pale halo, blots and dots. size: width in tiles.

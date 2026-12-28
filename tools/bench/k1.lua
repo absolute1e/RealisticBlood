@@ -27,9 +27,9 @@ seed(5) clear() run(.2) for i=0,9 do local z=newChr("IsoZombie",96+(i%5)*2,98+ma
 local seen,dup={},0 for _,p in ipairs(ALL("p")) do local k=p.kind..p.shape..p.flip..math.floor(p.scale*20)..math.floor(p.dx*4)..math.floor(p.dy*4) if seen[k] then dup=dup+1 end seen[k]=true end ok("8 ten puddles",#ALL("p")==10 and dup==0,#ALL("p"),dup)
 -- 3/7: drying with pause, fast forward and save
 local p=ALL("p")[1] local s0=RB.stage and P.stage(p).frame for i=1,60 do fire("OnTickEvenPaused") fire("RenderOpaqueObjectsInWorld",0,1,1,0) fire("OnPostRender") end ok("7 pause",math.abs(P.stage(p).frame-s0)<0.01,s0,P.stage(p).frame)
-setTick(0.5) run(p.dry*0.5) local f1=P.stage(p).frame for i=1,40 do frame() end f1=P.stage(p).frame fire("OnSave") local shape,flip,scale=p.shape,p.flip,p.scale local ns,nf,np=#ALL("s"),#ALL("f"),#ALL("p")
+setTick(0.5) run(p.dry*0.5) local f1=P.stage(p).frame for i=1,400 do frame() end f1=P.stage(p).frame fire("OnSave") local shape,flip,scale=p.shape,p.flip,p.scale local ns,nf,np=#ALL("s"),#ALL("f"),#ALL("p")
 fire("OnGameStart") local q=ALL("p")[1] ok("7 save",q and q.shape==shape and q.flip==flip and math.abs(q.scale-scale)<.002 and math.abs(P.stage(q).frame-f1)<.1 and #ALL("s")==ns and #ALL("f")==nf and #ALL("p")==np,f1,q and P.stage(q).frame,ns,#ALL("s"))
-run(800) for i=1,30 do frame() end local dry=0 for _,p in ipairs(ALL("p")) do if P.isDry(p) then dry=dry+1 end end local small=0 for _,s in ipairs(ALL("s")) do if s.fade then small=small+1 end end ok("3 after 13 min",dry==#ALL("p") and small==0,"dry pools",dry,"small marks left",small,"large",#ALL("s"))
+run(800) for i=1,600 do frame() end local dry=0 for _,p in ipairs(ALL("p")) do if P.isDry(p) then dry=dry+1 end end local small=0 for _,s in ipairs(ALL("s")) do if s.fade then small=small+1 end end ok("3 after 13 min",dry==#ALL("p") and small==0,"dry pools",dry,"small marks left",small,"large",#ALL("s"))
 -- explosion
 ModData.getOrCreate("RealisticBlood").format=0 seed(9) clear() setTick(1/30) run(.2) local zs={} for i=1,4 do zs[i]=newChr("IsoZombie",100+i*0.7,100.5,i) table.insert(Actors,zs[i]) end
 fire("OnThrowableExplode",{getExplosionRange=function() return 5 end},getCell():getGridSquare(100,100,0)) for i=1,4 do zs[i].dead=true fire("OnZombieDead",zs[i]) end

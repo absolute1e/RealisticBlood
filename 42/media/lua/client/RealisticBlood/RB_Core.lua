@@ -4,7 +4,7 @@ require "PZAPI/ModOptions"
 RealisticBlood = RealisticBlood or {}
 local RB = RealisticBlood
 
-RB.VERSION = "3.1 (test 2)"
+RB.VERSION = "3.1 (test 3)"
 RB.now = 0            -- seconds of unpaused play time since the world was loaded
 RB.raining = false
 
@@ -44,14 +44,16 @@ end
 
 ---------------------------------------------------------------- settings
 
--- Upper limits. hit: particles of one hit on one target. active: particles on the screen. threads: strings of one hit.
--- patches: large marks one hit leaves. marks, pools: how many exist on the map. onTile, onFace: marks on one tile or one
--- side of it; what comes on top melts into them.
+-- hit: particles of one hit on one target. active: particles on the screen. threads: strings of one hit. blood: how many
+-- marks a hit leaves. All of it is about new blood only: what lies there already is never touched by the setting.
+-- onTile, onFace: small marks on one tile or one side of it; what comes on top melts into them. onFloor: pieces of pictures on one tile.
 local QUALITY = {
-    { hit = 14, active = 60,  threads = 5,  patches = 1, marks = 150, pools = 40,  onTile = 4, onFace = 3 },
-    { hit = 25, active = 120, threads = 9,  patches = 2, marks = 320, pools = 80,  onTile = 6, onFace = 5 },
-    { hit = 36, active = 200, threads = 15, patches = 3, marks = 600, pools = 150, onTile = 9, onFace = 8 },
+    { hit = 24, active = 140, threads = 8,  blood = 0.6,  onTile = 8,  onFace = 6,  onFloor = 22 },
+    { hit = 46, active = 300, threads = 15, blood = 1,    onTile = 12, onFace = 10, onFloor = 34 },
+    { hit = 70, active = 520, threads = 20, blood = 1.25, onTile = 16, onFace = 14, onFloor = 46 },
 }
+-- Marks and puddles on the whole map. Over that the oldest and smallest go, but only where nobody sees it.
+RB.MOST_MARKS, RB.MOST_POOLS = 5000, 700
 
 local options = PZAPI.ModOptions:create("RealisticBlood", getText("UI_RB_Title"))
 local function slider(id, name, from, to, step, value)
@@ -88,22 +90,34 @@ local QUALITY_NAMES = { "low", "medium", "high" }
 function RB.qualityName() return QUALITY_NAMES[optQuality:getValue()] or "?" end
 function RB.debug() return optDebug:getValue() == true end
 
--- How much of the short-lived effects is shown: 1, or less while the frame rate is down.
+-- How much of the mist and of the drops in the air is shown: 1, or less while the frame rate is down. Marks are not touched.
 RB.load = 1
-local usual, guardTimer = 60, 0
+local LOW_FPS, GOOD_FPS = 50, 60
+local guardTimer, slowFor, sinceStart = 0, 0, 0
 
 function RB.guard(seconds)
-    guardTimer = guardTimer + seconds
+    sinceStart, guardTimer = sinceStart + seconds, guardTimer + seconds
     if guardTimer < 0.5 then return end
+    local passed = guardTimer
     guardTimer = 0
-    if not optGuard:getValue() then
-        RB.load = 1
+    if not optGuard:getValue() or sinceStart < 10 then
+        RB.load, slowFor = 1, 0
         return
     end
     local fps = getAverageFPS()
-    usual = max(fps, usual - usual * 0.01)
-    if fps < 28 or fps < usual * 0.6 then RB.load = max(0.35, RB.load - 0.25) else RB.load = min(1, RB.load + 0.1) end
+    if fps < LOW_FPS then
+        slowFor = slowFor + passed
+        if slowFor >= 2 then RB.load = max(0.4, RB.load - 0.2) end
+    else
+        slowFor = 0
+        if fps > GOOD_FPS then RB.load = min(1, RB.load + 0.2) end
+    end
 end
+
+local QUALITY_NAMES = { "low", "medium", "high" }
+function RB.qualityName() return QUALITY_NAMES[optQuality:getValue()] or "?" end
+function RB.debug() return optDebug:getValue() == true end
+
 function RB.wallsEnabled() return optWalls:getValue() and optWallAmount:getValue() > 0 end
 function RB.wallAmount() return optWallAmount:getValue() end
 function RB.poolSize() return optPool:getValue() end
@@ -147,7 +161,7 @@ function RB.stage(m)
         return stage
     end
     stage.fresh, stage.dry = nil, 1
-    if m.fade and (m.hurried or not optKeep:getValue()) then
+    if m.fade and not optKeep:getValue() then
         local q = (age - m.appear - dry - m.wait) / (m.fade * optFade:getValue())
         if q >= 1 then return false end
         stage.eaten = q > 0 and RB.LAST * q or 0
@@ -166,13 +180,6 @@ function RB.setTimes(m, small)
     end
     m.wash, m.dryAt = 0, RB.rain
     return m
-end
-
--- Lets a dry mark that is over the limit vanish now, ahead of time but still by erosion.
-function RB.hurry(m)
-    if m.hurried or RB.now < m.born + m.appear + m.dry * optDry:getValue() then return end
-    m.hurried = true
-    m.born, m.wait, m.fade = RB.now - m.appear - m.dry * optDry:getValue(), 0, 5 / optFade:getValue()
 end
 
 function RB.isDry(m) return RB.now >= m.born + m.appear + m.dry * optDry:getValue() end
@@ -349,5 +356,6 @@ end
 
 function RB.resetCore()
     RB.now, RB.rain, RB.load = 0, 0, 1
+    guardTimer, slowFor, sinceStart = 0, 0, 0
     tiles, known = {}, 0
 end

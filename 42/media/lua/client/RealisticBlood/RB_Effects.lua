@@ -1,8 +1,8 @@
--- What flies out of a wound. Three layers:
---   1. mist: a soft see-through cloud behind the target that grows, tears from its edges and is gone within a second;
---   2. threads: thin dark strings that shoot out like twigs, stretch, tear into bits and fall;
---   3. drops, and the marks the blood leaves on the floor and on a wall behind.
--- One hit on one target is one effect with a fixed number of particles and one to three large marks.
+-- What flies out of a wound. All of it starts in the wound and goes the same way:
+--   1. mist: a soft see-through cloud that is blown out of the wound, slows down, tears from its edges and is gone within a second;
+--   2. threads: thin dark strings that shoot out like twigs, fly on, bend down in an arc and tear into bits;
+--   3. drops, and the marks the blood leaves where and when it comes down: on the floor behind the target and on a wall.
+-- One hit on one target is one effect, however many pellets it had.
 require "RealisticBlood/RB_Particles"
 
 local RB = RealisticBlood
@@ -19,26 +19,27 @@ local function whole(n) return floor(n + RB.rnd(0, 1)) end
 
 -- Particles this hit may still make, and the tile the target stands on.
 local left, home = 0, nil
+local probe = Path.newEnd()
 
 -- share: less than 1 when several targets are hit at once.
 local function begin(tile, share)
     home = tile
-    left = max(6, floor(RB.limits().hit * RB.load * share))
+    left = max(10, floor(RB.limits().hit * share))
 end
 
 ---------------------------------------------------------------- mist
 
 -- size: width at its largest, in pixels at zoom 1. thick: 0-1. (vx, vy): drift, it soon slows down.
 local function puff(x, y, z, vx, vy, size, thick, delay)
-    local amount = RB.mist()
+    local amount = RB.mist() * RB.load
     if amount <= 0 or left <= 0 then return end
     local p = Drops.particle("puff")
     if not p then return end
     left = left - 1
     -- it does not drift through walls
     local v = sqrt(vx * vx + vy * vy)
-    local way = v / 3.2
-    if v > 0.05 then way = max(0, Path.free(home, x, y, z, vx / v, vy / v, way + 0.1) - 0.1) / (v / 3.2) end
+    local way = 1
+    if v > 0.05 then way = max(0, Path.free(home, x, y, z, vx / v, vy / v, v / 3.2 + 0.15) - 0.15) / (v / 3.2) end
     p.x, p.y, p.z, p.vx, p.vy = x, y, z, vx * min(1, way), vy * min(1, way)
     p.size = size * RB.rnd(0.88, 1.15) * (0.75 + 0.25 * min(1.6, amount)) * 128 / 108
     p.thick, p.born, p.life = min(1, thick * (0.4 + 0.6 * amount)), RB.now + (delay or 0), RB.rnd(0.78, 1)
@@ -60,7 +61,7 @@ local function thread(x, y, z, wx, wy, wz, length, long, delay)
     local seen = min(1, sqrt(sx * sx + sy * sy) / 85)
     p.x, p.y, p.z, p.angle, p.length, p.long, p.sheet = x, y, z, atan2(sy, sx), length * HEAD * (0.72 + 0.28 * seen), long, s
     p.look, p.flip, p.wide, p.dark = Shapes.pick(s), RB.chance(0.5) and 1 or -1, RB.rnd(0.9, 1.25), RB.rnd(0.8, 1.15)
-    p.born, p.life, p.push = RB.now + (delay or 0) + RB.rnd(0, 0.03), RB.rnd(0.54, 0.62), RB.rnd(2, 6)
+    p.born, p.life, p.push = RB.now + (delay or 0) + RB.rnd(0, 0.03), RB.rnd(0.54, 0.62), (long and RB.rnd(44, 62) or RB.rnd(26, 56)) * (0.4 + 0.6 * RB.force()) * (0.45 + 0.55 * seen)
     p.home = home
 end
 
@@ -88,6 +89,8 @@ end
 local function throw(x, y, z, dx, dy, n, spread, v0, v1, up0, up1, size0, size1, marks, role)
     local base = atan2(dy, dx)
     local force = RB.force()
+    -- Fewer drops are shown while the frame rate is low, but those that leave marks all fly.
+    n = max(min(marks, n), n * RB.load)
     n = min(whole(n), left)
     for i = 1, n do
         local a = base + RB.bell() * spread * 1.6
@@ -99,41 +102,97 @@ local function throw(x, y, z, dx, dy, n, spread, v0, v1, up0, up1, size0, size1,
     end
 end
 
----------------------------------------------------------------- marks of the whole hit
+---------------------------------------------------------------- marks where the blood comes down
 
-local probe = Path.newEnd()
+local FAN = 1.36      -- length of one part of the fan on the floor
 
--- size: about 0.5 to 1.3. spread: how wide the blood goes. n: large marks wanted.
-local function leaveMarks(x, y, z, dx, dy, size, spread, n, chr)
-    n = min(n, RB.limits().patches)
-    local base = atan2(dy, dx)
-    local amount = min(1.4, sqrt(RB.amount()))
-    local reach = 3.2 * min(1.3, RB.force())
-    for i = 1, n do
-        local a = base + (n > 1 and ((i - 0.5) / n * 2 - 1) * spread or 0) + RB.bell() * 0.15
-        local ax, ay = cos(a), sin(a)
-        local v = 6.5
-        Path.trace(probe, home, x, y, z, ax * v, ay * v, 0.12, nil, true)
-        local way = 9
-        if probe.what == "face" or probe.what == "back" then way = probe.t * v end
-        local walls = RB.wallsEnabled() and probe.what == "face" and RB.chance(RB.wallAmount())
-        if walls and way < 0.5 then
-            Faces.close(probe, RB.rnd(0.36, 0.46) * size * amount, i == 1 and chr or nil, RB.now + 0.12)
-        elseif walls and way < reach then
+-- The blood that leaves the wound at (x, y, z) along (dx, dy). It flies in an arc, so it comes down behind the target: the slowest from
+-- half a tile on, the fastest up to reach tiles away, thick at the beginning and thinner further out.
+-- behind: how far the feet are behind the wound; a body that leans towards the shot must not fall on its blood.
+-- thick, thin: how many parts of the fan of each kind. specks: patches of fine dots. spread: half angle. walls: splashes on a wall.
+-- The marks are worked out a few at a time in the following frames: they are only seen when the blood is down, half a second later.
+local RAYS = 5       -- in one frame
+local jobs, spareJobs = {}, {}
+
+local function comeDown(x, y, z, dx, dy, reach, thick, thin, specks, spread, walls, size, chr, behind)
+    local blood = RB.limits().blood * RB.amount()
+    local j = spareJobs[#spareJobs] or {}
+    spareJobs[#spareJobs] = nil
+    j.home, j.x, j.y, j.z, j.base, j.at = home, x, y, z, atan2(dy, dx), RB.now
+    j.reach = reach * (0.35 + 0.65 * RB.force())
+    j.fall = sqrt(max(0.04, z - home.z) / Path.FALL)      -- seconds until it is down
+    j.thick, j.thin, j.specks = whole(thick * blood), whole(thin * blood), whole(specks * blood)
+    if j.thick + j.thin + j.specks == 0 then j.thin = 1 end
+    j.walls = max(1, whole(walls * blood))
+    j.spread, j.size, j.chr, j.behind = spread, size, chr, behind or 0
+    j.i, j.n = 0, max(j.walls, j.thick + j.thin + j.specks)
+    jobs[#jobs + 1] = j
+end
+
+local function ray(j)
+    j.i = j.i + 1
+    local i, thick, thin, walls, size, reach, behind, home = j.i, j.thick, j.thin, j.walls, j.size, j.reach, j.behind, j.home
+    local kind = i <= thick and 1 or i <= thick + thin and 2 or i <= thick + thin + j.specks and 3 or 0
+    local a = j.base + RB.bell() * j.spread * 1.5
+    local ax, ay = cos(a), sin(a)
+    local v = reach / j.fall
+    -- what stands in the way
+    Path.trace(probe, home, j.x, j.y, j.z, ax * v, ay * v, 0, nil, true)
+    local stopped = probe.what == "face" or probe.what == "back"
+    local way = stopped and probe.t * v or 99
+    if stopped and i <= walls and probe.what == "face" and RB.wallsEnabled() and RB.chance(RB.wallAmount()) then
+        if way < 0.5 then
+            Faces.close(probe, RB.rnd(0.36, 0.46) * size, i == 1 and j.chr or nil, max(RB.now, j.at + 0.12))
+        else
             -- a splash is seen a moment after the shot, also when the wall is near
-            Faces.splash(probe, RB.rnd(0.42, 0.58) * size * amount, RB.now + RB.rnd(0.3, 0.39))
+            Faces.splash(probe, RB.rnd(0.42, 0.58) * size, max(RB.now, j.at + RB.rnd(0.3, 0.38)))
         end
-        -- What does not reach the wall falls to the floor on the way.
-        local length = min(RB.rnd(1.15, 1.75) * (0.6 + 0.4 * size) * min(1.3, RB.force()), way)
-        if length > 0.35 then
-            local from = 0.12 + i * 0.05
-            Drops.burst(home, x + ax * from, y + ay * from, ax, ay, max(0.7, length), RB.rnd(0.8, 1.1) * min(1.5, 0.8 + spread * 0.5) * amount,
-                RB.now + RB.rnd(0.34, 0.46))
+        if walls > 1 then Faces.speck(probe, RB.rnd(0.4, 0.6) * size, RB.bell() * 0.35, RB.bell() * 0.14, nil, max(RB.now, j.at + RB.rnd(0.3, 0.42))) end
+    end
+    if kind == 0 then return end
+    -- how far away the middle of this part comes down
+    local from, to
+    if kind == 1 then from, to = 0.55 + FAN / 2, max(0.6 + FAN / 2, reach * 0.62)
+    elseif kind == 2 then from, to = 0.8 + FAN / 2, max(0.9 + FAN / 2, reach - FAN * 0.35)
+    else from, to = 0.5, max(0.7, reach * 0.8) end
+    local at = RB.rnd(0, 1)
+    if kind < 3 then at = min(1, ((i - (kind == 2 and thick or 0)) - at) / (kind == 1 and thick or thin)) end
+    at = from + (to - from) * at + behind
+    if at > way - 0.2 then at = way - RB.rnd(0.2, 0.5) end
+    if at <= 0.3 then return end
+    local born = max(RB.now, j.at + j.fall * RB.rnd(0.85, 1.12))
+    local px, py = j.x + ax * at, j.y + ay * at
+    if kind == 3 then Drops.speck(px, py, home.z, ax, ay, born)
+    else Drops.fan(kind == 1 and "burst" or "spray", home, px, py, ax, ay, born) end
+end
+
+function Effects.update()
+    local left = RAYS
+    while #jobs > 0 and left > 0 do
+        local j = jobs[1]
+        ray(j)
+        left = left - 1
+        if j.i >= j.n then
+            j.chr, j.home = nil, nil
+            spareJobs[#spareJobs + 1] = j
+            table.remove(jobs, 1)
         end
     end
 end
 
+function Effects.reset() jobs, Effects.shown = {}, {} end
+
 ---------------------------------------------------------------- one hit
+
+-- For the debug option: where the last hits came from and went to.
+Effects.shown = {}
+
+local function remember(x, y, z, dx, dy, reach)
+    if not RB.debug() then return end
+    local list = Effects.shown
+    if #list >= 6 then table.remove(list, 1) end
+    list[#list + 1] = { x = x, y = y, z = z, dx = dx, dy = dy, reach = reach, floor = home.z, at = RB.now }
+end
 
 -- A blow or shot through the point (x, y, z). (dx, dy): the way the blood goes. up0, up1: its upward speed.
 -- o: chr, tile (where chr stands), share, zone, power, lying, near (0-1, how much of the shot hit), side (which way a blade swept).
@@ -144,65 +203,76 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
     local power = o.power
     local force = 0.85 + 0.15 * RB.force()
     -- the far side of the body
-    local ox, oy = x + dx * 0.13, y + dy * 0.13
+    local ox, oy = x + dx * 0.08, y + dy * 0.08
     local tilt = o.lying and 0.5 or 0.12
     local wide = o.lying and 1.6 or 1
+    local short = o.lying and 0.6 or 1      -- from the floor nothing flies far
+    local behind = o.lying and 0.15 or max(0, min(0.8, (o.chr:getX() - x) * dx + (o.chr:getY() - y) * dy))
     if kind == "bullet" then
         local size = (head and 2.6 or 1.9) * HEAD * force
-        puff(ox + dx * 0.10, oy + dy * 0.10, z, dx * 0.9, dy * 0.9, size, head and 0.95 or 0.8)
+        local reach = (head and 3 or 2.6) * short
+        remember(x, y, z, dx, dy, reach)
+        puff(ox, oy, z, dx * 2.2, dy * 2.2, size, head and 0.95 or 0.8)
         if head then fan(ox, oy, z, dx, dy, tilt, RB.rnd(8, 13), 1.25, 1.0, 0.75, 1.15, RB.rnd(1, 2), 0.02)
         else fan(ox, oy, z, dx, dy, tilt, RB.rnd(2, 5), 0.8, 0.7, 0.5, 0.8, 0, 0.02) end
-        leaveMarks(x, y, z, dx, dy, head and 1 or 0.8, 0.1 * wide, 1, o.chr)
-        throw(ox, oy, z, dx, dy, (head and 9 or 6) * amount, 0.3 * wide, 1.2, 4.2, up0, up1, 0.55, 1.2, 2)
+        comeDown(x, y, z, dx, dy, reach, 0, head and 1.4 or 1, 2, 0.12 * wide, 1, head and 1 or 0.85, o.chr, behind)
+        throw(ox, oy, z, dx, dy, (head and 13 or 9) * amount, 0.3 * wide, 1.2, 4.2, up0, up1, 0.55, 1.2, 8)
     elseif kind == "shotgun" then
         -- All pellets together: the more of them hit, the stronger and wider.
         local near = o.near
         local size = (2.2 + 2.6 * near) * HEAD * force
-        puff(ox + dx * 0.12, oy + dy * 0.12, z, dx * 1.1, dy * 1.1, size, 0.95)
+        local reach = (2.4 + 1.3 * near) * short
+        remember(x, y, z, dx, dy, reach)
+        puff(ox, oy, z, dx * 2.4, dy * 2.4, size, 0.9)
         if near > 0.4 then
-            puff(ox + dx * 0.3 + RB.bell() * 0.12, oy + dy * 0.3 + RB.bell() * 0.12, z - 0.05, dx * 1.6, dy * 1.6, size * 0.7, 0.8, 0.03)
+            puff(ox, oy, z - 0.02, dx * 3.8 + RB.bell(), dy * 3.8 + RB.bell(), size * 0.7, 0.62, 0.02)
         end
-        fan(ox, oy, z, dx, dy, tilt, 5 + 8 * near, 1.5, 1.1, 0.7, 1.15, 0.6 + 1.2 * near, 0.09)
-        leaveMarks(x, y, z, dx, dy, 0.85 + 0.45 * near, 0.45 * wide, near > 0.4 and 3 or 1, o.chr)
-        if near > 0.4 then throw(ox, oy, z, dx, dy, 1, 0.9, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh") end
-        throw(ox, oy, z, dx, dy, (6 + 10 * near) * amount, 0.65 * wide, 1.2, 5, up0, up1, 0.6, 1.4, 2)
+        fan(ox, oy, z, dx, dy, tilt, 6 + 8 * near, 1.3, 1.0, 0.7, 1.15, 0.8 + 1.4 * near, 0.03)
+        comeDown(x, y, z, dx, dy, reach, 0.4 + 5.9 * near, 1.2 + 6.8 * near, 1.5 + 3 * near, 0.32 * wide, 1 + 2 * near, 0.9 + 0.35 * near, o.chr, behind)
+        if near > 0.4 then throw(ox, oy, z, dx, dy, 3, 0.9, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh") end
+        throw(ox, oy, z, dx, dy, (8 + 18 * near) * amount, 0.55 * wide, 1.2, 5, up0, up1, 0.6, 1.4, 13)
     elseif kind == "slash" or kind == "chop" then
         -- The blood follows the edge: it leaves one after another along the arc of the swing.
         local base, side = atan2(dy, dx), o.side
-        puff(ox, oy, z, dx * 0.5, dy * 0.5, 1.25 * HEAD * force, 0.42)
+        local reach = (1.5 + 0.5 * power) * short
+        remember(x, y, z, dx, dy, reach)
+        puff(ox, oy, z, dx * 1.2, dy * 1.2, 1.25 * HEAD * force, 0.42)
         local n = min(whole((head and 7 or 4.5) * power * RB.threads()), RB.limits().threads)
         for i = 1, n do
             local k = (i - 0.5) / n * 2 - 1
             local a = base + side * k * 1.05
             local e = RB.rnd(-0.15, 0.55) + tilt
             -- along the cut, across the way of the blood
-            thread(x - dy * side * k * 0.14 + dx * 0.08, y + dx * side * k * 0.14 + dy * 0.08, z - k * 0.03, cos(a) * cos(e), sin(a) * cos(e), sin(e) * 0.41,
+            thread(x - dy * side * k * 0.1, y + dx * side * k * 0.1, z - k * 0.03, cos(a) * cos(e), sin(a) * cos(e), sin(e) * 0.41,
                 RB.rnd(0.75, 1.15), false, (k + 1) * 0.045)
         end
-        leaveMarks(x, y, z, dx, dy, 0.55 + 0.15 * power, 0.7, 1, o.chr)
-        local drops = min(whole(9 * power * amount), left)
+        comeDown(x, y, z, dx, dy, reach, 0, 0.25 * power, 1.4, 0.7, 1, 0.55 + 0.15 * power, o.chr, behind)
+        local drops = min(whole(11 * power * amount), left)
         for i = 1, drops do
             local k = (i - 0.5) / drops * 2 - 1
             local a = base + side * k * 0.95 + RB.bell() * 0.12
-            throw(ox, oy, z, cos(a), sin(a), 1, 0, 1.2 + 0.8 * power, 2 + 1.6 * power, up0, up1 * 0.75, 0.6, 1.25, i % 3 == 1 and 1 or 0)
+            throw(ox, oy, z, cos(a), sin(a), 1, 0, 1.2 + 0.8 * power, 2 + 1.6 * power, up0, up1 * 0.75, 0.6, 1.25, 1)
         end
     elseif kind == "stab" then
         -- Little flies: most of the blood runs out of the hole. Some follows the blade out.
-        fan(x - dx * 0.13, y - dy * 0.13, z, -dx, -dy, tilt, RB.rnd(2, 3.4), 0.5, 0.5, 0.5, 0.85, 0, 0.02)
-        throw(x - dx * 0.13, y - dy * 0.13, z, -dx, -dy, 4 * amount, 0.5, 0.5, 1.7, 0, 0.5, 0.6, 1.05, 3)
+        remember(x, y, z, -dx, -dy, 0.8)
+        fan(x - dx * 0.08, y - dy * 0.08, z, -dx, -dy, tilt, RB.rnd(2, 3.4), 0.5, 0.5, 0.5, 0.85, 0, 0.02)
+        throw(x - dx * 0.1, y - dy * 0.1, z, -dx, -dy, 5 * amount, 0.5, 0.5, 1.7, 0, 0.5, 0.6, 1.05, 5)
     elseif kind == "blast" then
-        for i = 1, 3 do
-            local a = i / 3 * PI * 2 + RB.bell() * 0.6
-            puff(x + cos(a) * 0.14, y + sin(a) * 0.14, z + RB.bell() * 0.12, cos(a) * 1.3, sin(a) * 1.3, RB.rnd(2.6, 3.8) * HEAD, 0.85, RB.rnd(0, 0.05))
+        remember(x, y, z, dx, dy, 3)
+        for i = 1, 4 do
+            local a = i / 4 * PI * 2 + RB.bell() * 0.6
+            puff(x + cos(a) * 0.1, y + sin(a) * 0.1, z + RB.bell() * 0.12, cos(a) * 2.4, sin(a) * 2.4, RB.rnd(2.6, 3.8) * HEAD, 0.8, RB.rnd(0, 0.05))
         end
-        fan(x, y, z, dx, dy, 0.3, 14, PI, 1.1, 0.7, 1.15, 2, 0.14)
-        leaveMarks(x, y, z, dx, dy, 1.1, 2.2, 3, nil)
-        throw(x, y, z, dx, dy, 3, PI, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh")
-        throw(x, y, z, dx, dy, 18 * amount, PI, 1.2, 5, 0, 0.8, 0.6, 1.4, 3)
+        fan(x, y, z, dx, dy, 0.3, 15, PI, 1.1, 0.7, 1.15, 3, 0.1)
+        comeDown(x, y, z, dx, dy, 3, 3, 6, 8, 2.1, 3, 1.1, nil)
+        throw(x, y, z, dx, dy, 5, PI, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh")
+        throw(x, y, z, dx, dy, 20 * amount, PI, 1.2, 5, 0, 0.8, 0.6, 1.4, 20)
     else   -- blunt
-        if head then puff(ox, oy, z, dx * 0.4, dy * 0.4, 0.95 * HEAD, 0.32 * min(1.3, power)) end
+        remember(x, y, z, dx, dy, 1.2)
+        if head then puff(ox, oy, z, dx, dy, 0.95 * HEAD, 0.32 * min(1.3, power)) end
         fan(ox, oy, z, dx, dy, tilt, (head and 3 or 1.5) * power, 0.8, 0.6, 0.35, 0.6, 0, 0.02)
-        throw(ox, oy, z, dx, dy, 4.5 * power * amount, 0.45 * wide, 0.8, 1.4 + 1.3 * power, up0, up1 * 0.6, 0.5, 0.95, 3)
+        throw(ox, oy, z, dx, dy, 5.5 * power * amount, 0.45 * wide, 0.8, 1.4 + 1.3 * power, up0, up1 * 0.6, 0.5, 0.95, 6)
     end
 end
 
@@ -210,19 +280,22 @@ end
 function Effects.crush(tile, x, y, z, dx, dy, lying)
     begin(tile, 1)
     local amount = RB.amount()
-    puff(x, y, z, dx * 0.6, dy * 0.6, 2.4 * HEAD, 0.75)
+    puff(x, y, z, dx, dy, 2.4 * HEAD, 0.75)
     fan(x, y, z, dx, dy, lying and 0.7 or 0.2, 9, lying and PI or 1.4, 0.9, 0.7, 1.1, 1.5, 0.05)
-    if lying then Drops.splash(x, y, floor(z), dx, dy, RB.rnd(0.55, 0.75))
-    else leaveMarks(x, y, z, dx, dy, 0.9, 0.3, 1, nil) end
-    throw(x, y, z, dx, dy, 3, 0.9, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh")
-    throw(x, y, z, dx, dy, 10 * amount, lying and PI or 0.7, 0.8, 3.4, 0.1, 0.8, 0.6, 1.4, lying and 4 or 2)
+    if lying then
+        Drops.splash(x, y, floor(z), dx, dy)
+        comeDown(x, y, z, dx, dy, 1, 0, 0, 4, PI, 1, 0.8, nil)
+    else comeDown(x, y, z, dx, dy, 2.2, 1, 1, 4, 0.5, 1, 0.9, nil) end
+    throw(x, y, z, dx, dy, 6, 0.9, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh")
+    throw(x, y, z, dx, dy, 11 * amount, lying and PI or 0.7, 0.8, 3.4, 0.1, 0.8, 0.6, 1.4, 10)
 end
 
 -- Run over by a car.
 function Effects.run(tile, x, y, z, dx, dy)
     begin(tile, 1)
-    puff(x + dx * 0.2, y + dy * 0.2, z, dx, dy, 3 * HEAD, 0.7)
+    remember(x, y, z, dx, dy, 3.4)
+    puff(x + dx * 0.1, y + dy * 0.1, z, dx * 2.4, dy * 2.4, 3 * HEAD, 0.7)
     fan(x, y, z, dx, dy, 0.2, 7, 1.2, 0.8, 0.7, 1.1, 1, 0.1)
-    leaveMarks(x, y, z, dx, dy, 1.2, 0.35, 2, nil)
-    throw(x, y, z, dx, dy, 10 * RB.amount(), 0.7, 1.5, 5, 0, 0.8, 0.6, 1.4, 2)
+    comeDown(x, y, z, dx, dy, 3.4, 2, 3, 4, 0.35, 1, 1.2, nil)
+    throw(x, y, z, dx, dy, 12 * RB.amount(), 0.7, 1.5, 5, 0, 0.8, 0.6, 1.4, 10)
 end

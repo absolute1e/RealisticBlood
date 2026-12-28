@@ -4,7 +4,7 @@
 require "RealisticBlood/RB_Faces"
 
 local RB = RealisticBlood
-local Shapes, Path, Store = RB.Shapes, RB.Path, RB.Store
+local Shapes, Path, Store, Floor = RB.Shapes, RB.Path, RB.Store, RB.Floor
 local Drops = {}
 RB.Drops = Drops
 
@@ -59,7 +59,7 @@ end
 
 -- A particle to be filled in: "bit" (a drop), "flesh", "thread" or "puff". Nil if there is no room for it.
 function Drops.particle(kind)
-    if #air >= RB.limits().active * RB.load and not makeRoom(kind) then
+    if #air >= RB.limits().active and not makeRoom(kind) then
         Drops.refused = Drops.refused + 1
         return nil
     end
@@ -96,12 +96,43 @@ end
 -- Whether a small mark shows on this floor at all. In grass most drops are lost between the blades.
 local function shows(tile) return tile.mat.marks >= 0.9 or RB.chance(tile.mat.marks) end
 
--- A mark lying at (x, y). small: vanishes some time after it is dry.
-local function lay(kind, tile, x, y, along, across, dx, dy, look, small, height, born)
-    local m = { kind = kind, tile = tile, x = x, y = y, along = along, across = across, dx = dx, dy = dy, look = look, small = small, height = height,
-        born = born, flip = RB.chance(0.5) and 1 or -1 }
-    RB.setTimes(m, small)
+-- The marks there are: the sheet for drawing them while they spread, the first shape of the sheet, and whether they vanish
+-- some time after they are dry.
+local MARKS = {
+    burst = { sheet = "burst", first = 0 }, spray = { sheet = "spray", first = 0 }, splash = { sheet = "wall", first = 0 }, seam = { sheet = "spot", first = 8 },
+    flesh = { sheet = "flesh", first = 0 }, speck = { sheet = "speck", first = 0, small = true }, drop = { sheet = "spot", first = 0, small = true },
+    streak = { sheet = "spot", first = 8, small = true },
+}
+local lastShape = {}
+
+-- A mark lying at (x, y), pointing along (dx, dy). along: half its length; the size and direction are the nearest there are.
+local function lay(name, tile, x, y, along, dx, dy, height, born, shape)
+    local def = MARKS[name]
+    local size, half, across = Floor.size(name, along)
+    local dir
+    dir, dx, dy = Floor.direction(name, dx, dy)
+    if not shape then
+        local n = Floor.shapes(name)
+        shape = ZombRand(n)
+        if shape == lastShape[name] then shape = (shape + 1) % n end
+        lastShape[name] = shape
+    end
+    local m = { kind = def.sheet, turned = name, size = size, shape = shape, dir = dir, look = def.first + shape, small = def.small == true, tile = tile, x = x, y = y,
+        along = half, across = across, dx = dx, dy = dy, flip = 1, height = height, born = born }
+    RB.setTimes(m, m.small)
     return Store.add(m)
+end
+
+-- Puts back a mark from a save.
+function Drops.restore(name, m)
+    local def = MARKS[name]
+    if not def then return end
+    m.kind, m.turned, m.flip = def.sheet, name, 1
+    m.shape = max(0, min(Floor.shapes(name) - 1, m.look - def.first))
+    m.look = def.first + m.shape
+    m.size, m.along, m.across = Floor.size(name, m.along)
+    m.dir, m.dx, m.dy = Floor.direction(name, m.dx, m.dy)
+    Store.add(m)
 end
 
 -- Where many small marks lie already a new one melts into one of them. Returns true if it did.
@@ -115,12 +146,6 @@ function Drops.melt(tile, axis, x, y, z, size)
         -- fresh blood does not make old blood fresh again: it takes its place
         Store.remove(m)
         return false
-    end
-    m.grown = (m.grown or 1) * 1.1
-    if m.grown < 1.6 then
-        m.along, m.across, m.pieces = m.along * 1.1, m.across * 1.1, nil
-        m.coarse = nil
-        Store.changed(m.chunk)
     end
     return true
 end
@@ -137,8 +162,7 @@ local function addSpot(tile, x, y, size, vx, vy, height)
     local dx, dy
     if long then dx, dy = vx / speed, vy / speed else dx, dy = anyWay() end
     if not height then x, y = RB.keepOff(tile, x, y, r * 0.6) end
-    local m = lay("spot", tile, x, y, long and r * min(1.7, 1.05 + speed * 0.12) or r, r * RB.rnd(0.8, 1), dx, dy,
-        long and Shapes.pick(Shapes.sheets.spot, 8, 15) or Shapes.pick(Shapes.sheets.spot, 0, 7), true, height)
+    local m = lay(long and "streak" or "drop", tile, x, y, long and r * min(1.7, 1.05 + speed * 0.12) or r, dx, dy, height)
     m.over = pool ~= nil
 end
 
@@ -148,78 +172,75 @@ function Drops.mark(x, y, tz, size)
     if tile.solid then addSpot(tile, x, y, size, 0, 0) end
 end
 
--- A scatter of fine dots, stretched and thinning out along (dx, dy). size: length in tiles.
-function Drops.speck(x, y, tz, dx, dy, size, wide, born)
+-- A scatter of fine dots, thinning out along (dx, dy).
+function Drops.speck(x, y, tz, dx, dy, born)
     local tile = RB.tile(floor(x), floor(y), tz)
     if not tile.solid or not shows(tile) or Drops.melt(tile, nil, x, y, 0) then return end
-    lay("speck", tile, x, y, size / 2, size / 2 * (wide or RB.rnd(0.5, 0.75)), dx, dy, Shapes.pick(Shapes.sheets.speck), true, nil, born)
+    lay("speck", tile, x, y, 0.31, dx, dy, nil, born)
 end
 
--- What a whole hit leaves on the floor: a fan of blots, streaks and dots. (x, y): below the wound. length in tiles.
-function Drops.burst(home, x, y, dx, dy, length, wide, born)
-    local cx, cy = x + dx * length * 0.5, y + dy * length * 0.5
-    local tile = home
-    if not tile.solid and not tile.water then tile = RB.groundBelow(x, y, home.z) end
+local CROWDED = 14    -- large marks lying over each other on the same place
+
+-- A part of what a hit leaves on the floor: a fan of blots, streaks and dots with its middle at (x, y), pointing along (dx, dy).
+-- name: "burst" near the wound, "spray" further out. home: the tile the blood comes from.
+function Drops.fan(name, home, x, y, dx, dy, born)
+    local tile = RB.tile(floor(x), floor(y), home.z)
+    if not (tile.solid or tile.water) then tile = RB.groundBelow(x, y, home.z) end
     if not tile then return end
     if tile.water then
-        Drops.cloud(cx, cy, tile.z, length)
+        if RB.chance(0.5) then Drops.cloud(x, y, tile.z, 1.2) end
         return
     end
-    -- New blood on a tile with several large marks: the oldest of them gives way.
-    local c = Store.chunk(floor(cx / 8), floor(cy / 8), tile.z)
+    -- On a spot that is covered with blood already the new marks take the place of the lowest ones.
+    local c = Store.chunk(floor(x / 8), floor(y / 8), tile.z)
     if c then
         local n, old = 0, nil
         for i = 1, #c.marks do
             local m = c.marks[i]
-            if m.kind == "burst" and not m.gone and (m.x - cx) * (m.x - cx) + (m.y - cy) * (m.y - cy) < 0.5 then
+            if m.turned == name and not m.gone and (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) < 0.16 then
                 n = n + 1
                 old = old or m
             end
         end
-        if n >= RB.limits().onTile / 2 + 1 then Store.remove(old) end
+        if n >= CROWDED then Store.remove(old) end
     end
-    lay("burst", tile, cx, cy, length / 2, length / 4 * wide, dx, dy, Shapes.pick(Shapes.sheets.burst), false, nil, born)
+    lay(name, tile, x, y, 1, dx, dy, nil, born)
 end
 
 -- A large splash on the floor. It stays when it is dry.
-function Drops.splash(x, y, tz, dx, dy, size)
+function Drops.splash(x, y, tz, dx, dy)
     local tile = RB.tile(floor(x), floor(y), tz)
-    if tile.solid then
-        lay("wall", tile, x, y, size / 2, size / 2 * RB.rnd(0.7, 0.95), dx, dy, Shapes.pick(Shapes.sheets.wall), false)
-    end
+    if tile.solid then lay("splash", tile, x, y, 0.31, dx, dy) end
 end
 
 -- A tongue of a puddle that follows a joint of the floor. It dries together with the puddle.
 function Drops.seam(x, y, tz, dx, dy, length, pool)
     local tile = RB.tile(floor(x), floor(y), tz)
     if not tile.solid then return end
-    local m = { kind = "spot", tile = tile, x = x + dx * length * 0.4, y = y + dy * length * 0.4, along = length, across = RB.rnd(0.035, 0.055),
-        dx = dx, dy = dy, look = Shapes.pick(Shapes.sheets.spot, 8, 15), small = false, flip = 1,
-        born = pool.born + pool.grow * RB.rnd(0.55, 0.8), appear = pool.grow * 0.5 }
-    RB.setTimes(m, false)
-    m.dry = pool.dry * RB.rnd(0.3, 0.6)
-    Store.add(m)
+    local m = lay("seam", tile, x + dx * length * 0.4, y + dy * length * 0.4, length, dx, dy, nil, pool.born + pool.grow * RB.rnd(0.55, 0.8))
+    m.appear, m.dry = pool.grow * 0.5, pool.dry * RB.rnd(0.3, 0.6)
 end
 
 -- Blood spreading in water.
 function Drops.cloud(x, y, tz, size)
-    local m = lay("cloud", RB.tile(floor(x), floor(y), tz), x, y, 1, 1, 1, 0, Shapes.pick(Shapes.sheets.mist), false)
-    m.size, m.life = size, RB.rnd(4, 7)
+    local m = { kind = "cloud", tile = RB.tile(floor(x), floor(y), tz), x = x, y = y, along = 1, across = 1, look = Shapes.pick(Shapes.sheets.mist), small = false,
+        size = size, life = RB.rnd(4, 7) }
+    RB.setTimes(m, false)
+    Store.add(m)
 end
 
 local function layFlesh(p, tile, x, y, height)
     if not height then x, y = RB.keepOff(tile, x, y, 0.08) end
-    lay("flesh", tile, x, y, 0.1 * p.size, 0.09 * p.size, 1, 0, p.look, false, height)
+    lay("flesh", tile, x, y, 0.1, 1, 0, height, nil, p.look)
 end
 
 -- The images of a mark on the floor.
-function Drops.pieces(m, coarse)
-    local field = coarse and "coarse" or "pieces"
-    if not m[field] then
+function Drops.pieces(m)
+    if not m.pieces then
         if not m.tile.square then return nil end
-        m[field] = Shapes.onFloor(m.tile, m.x, m.y, m.along, m.across, m.dx, m.dy, m.flip, m.height, coarse)
+        m.pieces = Shapes.onFloor(m.tile, m.x, m.y, m.along, m.across, m.dx, m.dy, m.flip, m.height)
     end
-    return m[field]
+    return m.pieces
 end
 
 ---------------------------------------------------------------- landing

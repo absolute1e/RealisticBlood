@@ -8,10 +8,11 @@ local Save = {}
 RB.Save = Save
 
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
-local FORMAT = 2
+local FORMAT = 3
 
 local MATERIAL_NAMES = { "Ceramic", "Metal", "Wood", "Concrete", "Carpet", "Grass", "Dirt", "Gravel", "Sand", "Snow" }
 local KINDS = { "spot", "speck", "wall", "run", "flesh", "burst" }
+local TURNED_NAMES = { "burst", "spray", "splash", "seam", "flesh", "speck", "drop", "streak" }
 local POOL_KINDS = { "pool", "rag", "soft" }
 
 local function indexOf(list, value)
@@ -51,7 +52,7 @@ end
 local function putFloor(m)
     put(indexOf(KINDS, m.kind), short(m.x), short(m.y), m.tile.x, m.tile.y, m.tile.z, m.height and short(m.height) or NONE, short(m.along),
         short(m.across), short(m.dx))
-    put(short(m.dy), m.flip, m.look, age(m.born), short(m.appear), short(m.dry), m.wait and short(m.wait) or NONE, m.fade and short(m.fade) or NONE,
+    put(short(m.dy), indexOf(TURNED_NAMES, m.turned), m.look, age(m.born), short(m.appear), short(m.dry), m.wait and short(m.wait) or NONE, m.fade and short(m.fade) or NONE,
         short(RB.washed(m, m.tile)), bit(m.over))
 end
 
@@ -118,13 +119,20 @@ function Save.read()
     ready = true
     local data = ModData.getOrCreate("RealisticBlood")
     if data.format == 1 then readOldPuddles(data) end
-    if data.format ~= FORMAT then return end
+    -- Format 2 is that of versions 3.0 and 3.1: there a mark had any direction and size. It gets the nearest picture.
+    if data.format ~= FORMAT and data.format ~= 2 then return end
     local now = RB.now
     local d = data.spots or {}
     for i = 1, #d - SPOT + 1, SPOT do
-        Store.add({ small = value(d[i + 17]) ~= nil, dryAt = RB.rain, kind = KINDS[d[i]] or "spot", x = d[i + 1], y = d[i + 2], tile = RB.tile(d[i + 3], d[i + 4], d[i + 5]), height = value(d[i + 6]),
-            along = d[i + 7], across = d[i + 8], dx = d[i + 9], dy = d[i + 10], flip = d[i + 11], look = d[i + 12], born = now - d[i + 13],
-            appear = d[i + 14], dry = d[i + 15], wait = value(d[i + 16]), fade = value(d[i + 17]), wash = d[i + 18], over = d[i + 19] == 1 })
+        local kind = KINDS[d[i]] or "spot"
+        local look, along = d[i + 12], d[i + 7]
+        local name = data.format == FORMAT and TURNED_NAMES[d[i + 11]] or nil
+        if not name then
+            if kind == "spot" then name = look >= 8 and "streak" or "drop" elseif kind == "wall" then name = "splash" else name = kind end
+        end
+        RB.Drops.restore(name, { tile = RB.tile(d[i + 3], d[i + 4], d[i + 5]), x = d[i + 1], y = d[i + 2], height = value(d[i + 6]), along = along, dx = d[i + 9],
+            dy = d[i + 10], look = look, born = now - d[i + 13], appear = d[i + 14], dry = d[i + 15], wait = value(d[i + 16]), fade = value(d[i + 17]),
+            wash = d[i + 18], dryAt = RB.rain, over = d[i + 19] == 1, small = value(d[i + 17]) ~= nil })
     end
     d = data.faces or {}
     for i = 1, #d - FACE + 1, FACE do

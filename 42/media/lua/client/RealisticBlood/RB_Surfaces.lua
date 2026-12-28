@@ -5,6 +5,7 @@ local RB = RealisticBlood
 
 -- look: "smooth" keeps blood on top with a clean edge, "soft" soaks it up through fibres, "ragged" breaks it up between
 -- blades or lumps. gloss: shine of wet blood. fresh / dry: tint of the blood while wet and when dry (nil: the usual one).
+-- mist: colour of the mist over this ground, if not the usual one.
 -- marks: how well small marks show. seams: 1 = joints between boards, 2 = joints both ways.
 RB.MATERIALS = {
     Ceramic  = { look = "smooth", gloss = 1, marks = 1, seams = 2 },
@@ -12,10 +13,10 @@ RB.MATERIALS = {
     Wood     = { look = "smooth", gloss = 0.8, marks = 1, seams = 1, dry = { 0.17, 0.065, 0.045 } },
     Concrete = { look = "smooth", gloss = 0.6, marks = 0.95 },
     Carpet   = { look = "soft", gloss = 0, marks = 0.85, fresh = { 0.30, 0.014, 0.014 }, dry = { 0.17, 0.06, 0.045 } },
-    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32, fresh = { 0.25, 0.014, 0.012 }, dry = { 0.12, 0.055, 0.03 } },
-    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6, fresh = { 0.25, 0.018, 0.014 }, dry = { 0.13, 0.06, 0.04 } },
+    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32, mist = { 0.46, 0.005, 0.085 }, fresh = { 0.25, 0.014, 0.012 }, dry = { 0.12, 0.055, 0.03 } },
+    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6, mist = { 0.44, 0.03, 0.07 }, fresh = { 0.25, 0.018, 0.014 }, dry = { 0.13, 0.06, 0.04 } },
     Gravel   = { look = "ragged", gloss = 0.1, marks = 0.6, fresh = { 0.27, 0.016, 0.014 }, dry = { 0.14, 0.06, 0.04 } },
-    Sand     = { look = "soft", gloss = 0, marks = 0.7, fresh = { 0.33, 0.03, 0.02 }, dry = { 0.20, 0.09, 0.06 } },
+    Sand     = { look = "soft", gloss = 0, marks = 0.7, mist = { 0.43, 0.03, 0.07 }, fresh = { 0.33, 0.03, 0.02 }, dry = { 0.20, 0.09, 0.06 } },
     Snow     = { look = "soft", gloss = 0, marks = 0.9, fresh = { 0.55, 0.025, 0.035 }, dry = { 0.36, 0.05, 0.05 } },
 }
 RB.MATERIALS.BrokenGlass = RB.MATERIALS.Ceramic
@@ -47,7 +48,8 @@ function RB.readSurface(tile, square)
         end
     end
     if square:HasTree() then box = TREE end
-    if getCell():gridSquareIsSnow(tile.x, tile.y, tile.z) then name = "Snow" end
+    tile.snow = getCell():gridSquareIsSnow(tile.x, tile.y, tile.z)
+    if tile.snow then name = "Snow" end
     tile.mat = RB.MATERIALS[name] or RB.MATERIALS.Concrete
     tile.box = box
 end

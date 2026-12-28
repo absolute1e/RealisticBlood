@@ -135,10 +135,10 @@ local function describe(w, now)
         RB.qualityName(), floor(RB.load * 100), fps, min(fps, w.lowest), floor(w.longest))
     lines[2] = string.format("mod, ms per frame: %.2f of %.2f, worst frame %s | logic %.2f, lists %.2f, marks %.2f, puddles %.2f, bodies %.2f, particles %.2f",
         time / n, (now - w.since) / n, floor(w.worst), c.logic / n, c.lists / n, c.marks / n, c.puddles / n, c.bodies / n, c.particles / n)
-    lines[3] = string.format("draw calls per frame: %.0f | marks %.0f, puddles %.0f, particles %.0f | bodies drawn again %.0f", quads / n, q.marks / n,
-        q.puddles / n, q.particles / n, w.bodies / n)
+    lines[3] = string.format("draw calls per frame: %.0f | marks %.0f, puddles %.0f, particles %.0f | bodies drawn again %.0f | pieces that are part of the floor %s", quads / n, q.marks / n,
+        q.puddles / n, q.particles / n, w.bodies / n, floor(RB.Floor.count))
     lines[4] = string.format("particles %s (threads %s, mist %s), limit %s | marks %s of %s, puddles %s, changing %s, map chunks on screen %s", floor(p.all),
-        floor(p.thread), floor(p.puff), floor(RB.limits().active), floor(RB.Store.count(false)), floor(RB.limits().marks), floor(RB.Store.count(true)),
+        floor(p.thread), floor(p.puff), floor(RB.limits().active), floor(RB.Store.count(false)), floor(RB.MOST_MARKS), floor(RB.Store.count(true)),
         floor(live), floor(visible))
     lines[5] = string.format("since the game was loaded: marks made %s, removed by the limit %s, particles refused %s | around: zombies %s, bodies %s | game: main thread %s ms, graphics thread %s ms",
         floor(RB.Store.made), floor(RB.Store.trimmed), floor(RB.Drops.refused), floor(zombies), floor(corpses), floor(getCPUTime()), floor(getGPUTime()))

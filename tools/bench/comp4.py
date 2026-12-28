@@ -1,13 +1,12 @@
 # compositor with a depth buffer, depth = x + y + 2z (bigger = nearer), as in the game
-import sys,os,re,math,numpy as np
-MOD=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','42')
+import sys,re,math,numpy as np
 from PIL import Image,ImageDraw
 SS=2
 NOFLOOR=0
 TEX={}
 TP={}
 def tex(p):
-    if p not in TEX: TEX[p]=Image.open(os.path.join(MOD,p)).convert('RGBA')
+    if p not in TEX: TEX[p]=Image.open('../../42/'+p).convert('RGBA')
     return TEX[p]
 COL=dict(Ceramic=(176,172,162),Wood=(133,97,62),Concrete=(118,116,110),Grass=(72,92,44),Carpet=(96,104,128),Sand=(178,158,112),Dirt=(104,82,56),Snow=(222,228,236),Gravel=(120,114,104),Metal=(130,134,140))
 def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
@@ -83,6 +82,19 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
             zz=((x+y)*32-Y)/192; d=x+y+2*zz+.1
             b=P(x,y); a0=P(x,y,.33); t=P(x,y,.58); h=P(x,y,.67); r=8*k
             shape(lambda q:q.line([b,a0],fill=255,width=int(15*k)),(52,54,66),d); shape(lambda q:q.line([a0,t],fill=255,width=int(20*k)),shirt,d); shape(lambda q:q.ellipse([h[0]-r,h[1]-r,h[0]+r,h[1]+r],fill=255),skin,d)
+    # the parts of the floor: each pixel belongs to one tile, whose floor is drawn last there
+    wx=(px+.5-W/2)/k+cx; wy=(py+.5-H/2)/k+cy; gx=(wx/64+wy/32)/2; gy=(wy/32-wx/64)/2; ox,oy=np.floor(gx),np.floor(gy)
+    for l in L:
+        if l[0]!='X': continue
+        u,v,w,h,tx_,ty_,tz_,sx,sy,r,g_,b,a,lr,lg,lb=map(float,l[2:]); PX=(tx_-ty_)*64-64+sx; PY=(tx_+ty_)*32-192-tz_*192+sy
+        X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+w-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+h-cy)*k+H/2)+2)
+        if X0>=X1 or Y0>=Y1: continue
+        if l[1] not in TP: TP[l[1]]=np.asarray(tex(l[1])).astype(float)
+        T=TP[l[1]]; qx=wx[Y0:Y1,X0:X1]-PX; qy=wy[Y0:Y1,X0:X1]-PY
+        ins=(qx>=0)&(qx<w)&(qy>=0)&(qy<h)&(ox[Y0:Y1,X0:X1]==tx_)&(oy[Y0:Y1,X0:X1]==ty_)
+        ui=np.clip(np.floor(qx+u).astype(int),0,2047); vi=np.clip(np.floor(qy+v).astype(int),0,2047); t=T[vi,ui]*ins[...,None]
+        t=t*(Z[Y0:Y1,X0:X1]<=(gx+gy)[Y0:Y1,X0:X1]+.02)[...,None]
+        A=t[...,3:]/255*a; rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r*lr,g_*lg,b*lb])*a
     if actors:
         for l in L:
             if l[0]=='A': actor(l)

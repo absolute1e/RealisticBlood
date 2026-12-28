@@ -1,9 +1,8 @@
 -- Draws the blood: puddles and marks under bodies and characters, flying blood in front of everything.
 require "RealisticBlood/RB_Wounds"
-require "RealisticBlood/RB_Bodies"
 
 local RB = RealisticBlood
-local Shapes, Pools, Bodies, Store, Meter = RB.Shapes, RB.Pools, RB.Bodies, RB.Store, RB.Meter
+local Shapes, Pools, Store, Floor, Meter = RB.Shapes, RB.Pools, RB.Store, RB.Floor, RB.Meter
 local sheets = Shapes.sheets
 local Render = {}
 RB.Render = Render
@@ -63,9 +62,10 @@ local function measureCamera(pi)
 end
 
 ---------------------------------------------------------------- lists
--- The images of everything that lies still are kept in lists, one set for each map chunk, and only drawn again and again. A list
--- is put together anew when blood was added or has dried a step further, at most one chunk in a frame. What
--- still spreads, runs or grows is drawn from a list of its own, made for each frame.
+-- Blood that lies still on the floor is a part of the floor and is not drawn here at all (RB_Floor). What remains:
+--   live: what spreads, runs or grows; its list is made for each frame;
+--   sets: what cannot become a part of the floor, on walls and furniture, on stairs and in snow. The images are kept in lists, one set for
+--   each map chunk, and put together anew when blood was added or has dried a step further, at most one chunk in a frame.
 
 -- Order of drawing. Small marks have layers of their own: they are left out when the camera is far away.
 local FACE, FACE_SMALL, FLOOR, FLOOR_SMALL, POOL_DRY, POOL_WET, POOL_TOP, OVER = 1, 2, 3, 4, 5, 6, 7, 8
@@ -82,7 +82,7 @@ local target = nil        -- the set of lists that is being filled
 local tints = {}          -- its tiles, to follow their light
 
 local function newSet()
-    local set = { tiles = {}, seen = {}, hidden = {}, n = 0, built = 0, at = -100, lightAt = 0, nextAt = 0, level = 0, bodies = {}, bodiesAt = -100, bodiesOf = 0 }
+    local set = { tiles = {}, seen = {}, hidden = {}, n = 0, built = 0, at = -100, lightAt = 0, nextAt = 0, level = 0 }
     for i = 1, LAYERS do set[i] = { n = 0 } end
     return set
 end
@@ -230,7 +230,7 @@ local function putFloor(m, pi)
     local stage = RB.stage(m)
     if stage == false then Store.remove(m) end
     if not stage then return end
-    local pieces = RB.Drops.pieces(m, target.coarse)
+    local pieces = RB.Drops.pieces(m)
     if not pieces then return end
     local wash = RB.washed(m, m.tile)
     if wash >= 1 then return Store.remove(m) end
@@ -292,7 +292,7 @@ end
 local function putPool(p, pi)
     local stage = Pools.stage(p)
     if not stage then return end
-    local pieces = Pools.pieces(p, target.coarse)
+    local pieces = Pools.pieces(p)
     if not pieces then return end
     local wash = RB.washed(p, p.tile)
     if wash >= 1 then return Store.remove(p) end
@@ -336,12 +336,8 @@ end
 
 ---------------------------------------------------------------- one chunk
 
-local function farFrom(c, px, py)
-    return px < c.cx * 8 - 2 or px > c.cx * 8 + 10 or py < c.cy * 8 - 2 or py > c.cy * 8 + 10
-end
-
-local function make(c, set, pi, level, coarse)
-    target, set.level, set.coarse = set, level, coarse
+local function make(c, set, pi, level)
+    target, set.level = set, level
     set.built, set.at, set.nextAt = c.version, RB.now, NEVER
     set.lightAt = RB.now + LIGHT_EVERY * RB.rnd(0.8, 1.2)
     for i = 1, LAYERS do set[i].n = 0 end
@@ -350,11 +346,11 @@ local function make(c, set, pi, level, coarse)
     Store.tidy(c)
     for i = 1, #c.marks do
         local m = c.marks[i]
-        if not m.isLive and not m.gone then putMark(m, pi) end
+        if not m.isLive and not m.gone and not Floor.takes(m) then putMark(m, pi) end
     end
     for i = 1, #c.pools do
         local p = c.pools[i]
-        if not p.isLive and not p.gone then putPool(p, pi) end
+        if not p.isLive and not p.gone and not Floor.takes(p) then putPool(p, pi) end
     end
     if c.version ~= set.built then
         -- some of it was gone for good
@@ -438,12 +434,17 @@ local function makeLive(view, pi)
         elseif keep and not m.run and restsAt(m) <= RB.now then
             if m.isLive then
                 m.isLive = false
+                if Floor.takes(m) then Floor.add(m) end
                 Store.changed(c)
                 m.version = c.version
             end
-            -- it is drawn from here until the lists of its chunk have taken it over
-            local set = c.views[pi]
-            if not onScreen or (set and set.built >= m.version) then keep = false end
+            -- it is drawn from here until the floor or the lists of its chunk have taken it over
+            if Floor.takes(m) then
+                if Floor.shows(m) or not onScreen then keep = false end
+            else
+                local set = c.views[pi]
+                if not onScreen or (set and set.built >= m.version) then keep = false end
+            end
         end
         if keep then
             n = n + 1
@@ -479,7 +480,7 @@ function Render.lying(pi, px, py, pz)
     -- one chunk gets new lists, one its light
     local chunks = view.chunks
     local count = #chunks
-    local made, lit = 0, 0
+    local made, lit, dried = 0, 0, false
     for i = 1, count do
         view.turn = view.turn % count + 1
         local c = chunks[view.turn]
@@ -488,16 +489,17 @@ function Render.lying(pi, px, py, pz)
             set = newSet()
             c.views[pi] = set
         end
+        c.seenAt = RB.now
+        if not dried and Floor.dry(c) then dried = true end
         local first = set.at < 0
-        local coarse = farFrom(c, px, py)
-        if made < (first and 3 or 1) and (first or RB.now >= set.nextAt or set.level ~= pz or (set.coarse and not coarse) or (set.built ~= c.version and RB.now - set.at >= REST)) then
+        if made < (first and 3 or 1) and (first or RB.now >= set.nextAt or set.level ~= pz or (set.built ~= c.version and RB.now - set.at >= REST)) then
             made = made + 1
-            make(c, set, pi, pz, coarse)
+            make(c, set, pi, pz)
         elseif lit < 1 and RB.now >= set.lightAt then
             lit = lit + 1
             relight(c, set, pi)
+            Floor.check(c)
         end
-        if made >= 1 and lit >= 1 and not first then break end
     end
     makeLive(view, pi)
     measureCamera(pi)
@@ -519,8 +521,6 @@ function Render.lying(pi, px, py, pz)
     end
     finish()
     Meter.lap("marks")
-    Bodies.draw(chunks, pi, pz, near, px, py)
-    Meter.lap("bodies")
 end
 
 ---------------------------------------------------------------- air
@@ -560,13 +560,19 @@ local function drawPuff(p, pi)
     local k = floor(frame)
     local part = frame - k
     local sheet, angle = sheets.mist, p.angle + p.turn * t
-    local r, g, b = MIST[1] * light.r, MIST[2] * light.g, MIST[3] * light.b
-    drawTurned(sheet, p.look + k * 8, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, p.thick * (1 - part), 0.06)
-    if k < 15 then drawTurned(sheet, p.look + (k + 1) * 8, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, p.thick * part, 0.06) end
+    -- Half of what is seen is the ground behind it. Over green grass the same red would look orange.
+    local mist = p.home.mat.mist or MIST
+    local r, g, b = mist[1] * light.r, mist[2] * light.g, mist[3] * light.b
+    local thick = p.thick * min(1, 0.35 + t * 5)
+    drawTurned(sheet, p.look + k * 8, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * (1 - part), 0.06)
+    if k < 15 then drawTurned(sheet, p.look + (k + 1) * 8, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * part, 0.06) end
 end
 
 local STRETCHED, TORN = 0.24, 0.36   -- seconds until a thread is at its full length and until it tears
+local FALL = RB.Path.FALL
+local SLOWING = 5                    -- how fast it loses speed
 
+-- A thread leaves the wound, flies on, slower and slower, and is pulled down in an arc. It turns the way it flies.
 local function drawThread(t, pi)
     local age = RB.now - t.born
     if age < 0 or age >= t.life then return end
@@ -578,21 +584,22 @@ local function drawThread(t, pi)
         frame = 5.9 * (1 - left * left)
     elseif age < TORN then frame = 6
     else frame = 6 + 9.9 * (age - TORN) / (t.life - TORN) end
-    local fall = max(0, age - 0.24)
-    local drop = 2.4 * fall * fall * 192
-    -- it moves on a little and sags as it falls
-    local angle = t.angle
-    local c, s = cos(angle), sin(angle)
-    if c >= 0 then angle = angle + fall * 0.7 else angle = angle - fall * 0.7 end
+    local slowed = exp(-SLOWING * age)
+    local far = t.push * (1 - slowed)
+    local drop = FALL * age * age * 192
+    local c, s = cos(t.angle), sin(t.angle)
+    -- pixels a second along the way it was thrown, and down
+    local along = t.push * SLOWING * slowed + 40
+    local angle = atan2(s * along + 2 * FALL * age * 192 * 0.6, c * along)
     local half = t.length / 2
-    local out = half + t.push * min(1, age / 0.3) * (1 + fall * 2)
-    local sheet = t.sheet
-    local cx, cy = (t.x - t.y) * 64 + c * out, (t.x + t.y) * 32 - t.z * 192 + s * out + drop
-    drawTurned(sheet, t.look + floor(frame) * 8, t.x, t.y, t.z - drop / 192, cx, cy, half * 1.08, (t.long and half * 0.54 or half * 0.56) * t.wide, angle, t.flip,
+    -- its rear end starts in the wound
+    local c2, s2 = cos(angle), sin(angle)
+    local cx = (t.x - t.y) * 64 + c * far + c2 * half
+    local cy = (t.x + t.y) * 32 - t.z * 192 + s * far + drop + s2 * half
+    drawTurned(t.sheet, t.look + floor(frame) * 8, t.x, t.y, t.z - drop / 192, cx, cy, half * 1.08, (t.long and half * 0.54 or half * 0.56) * t.wide, angle, t.flip,
         AIR[1] * light.r * t.dark, AIR[2] * light.g, AIR[3] * light.b, 1, 0.08)
 end
 
-local FALL = RB.Path.FALL
 
 local function drawDrop(d, pi)
     local t = RB.now - d.born
@@ -640,6 +647,26 @@ function Render.air()
         finish()
     end
     Meter.lap("particles")
+    if Meter.on then Render.hits() end
+end
+
+-- With the debug option: where the last hits started (circle), which way the blood went (line of dots), and how far.
+function Render.hits()
+    local list = RB.Effects.shown
+    for i = 1, #list do
+        local h = list[i]
+        if RB.now - h.at < 4 then
+            renderIsoCircle(h.x, h.y, h.z, 0.06, 12, 2, 1, 1, 0, 1)
+            local down = sqrt(max(0.04, h.z - h.floor) / FALL)
+            for k = 1, 8 do
+                local t = down * k / 8
+                local far = h.reach * k / 8
+                renderIsoCircle(h.x + h.dx * far, h.y + h.dy * far, h.z - FALL * t * t, 0.02, 6, 2, 0, 1, 1, 1)
+            end
+            renderIsoCircle(h.x + h.dx * h.reach, h.y + h.dy * h.reach, h.floor, 0.12, 14, 2, 0, 1, 0, 1)
+            renderIsoCircle(h.x + h.dx * 0.55, h.y + h.dy * 0.55, h.floor, 0.12, 14, 2, 0, 1, 0, 1)
+        end
+    end
 end
 
 function Render.reset()

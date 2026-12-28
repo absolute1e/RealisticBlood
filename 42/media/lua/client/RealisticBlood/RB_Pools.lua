@@ -1,10 +1,10 @@
 -- Puddles. Each dead body gets at most one. It creeps out of the wound as a narrow stream, widens, narrows and
 -- widens again, to one side and beside the body. Then it dries from its thin edges to the middle and stays.
 -- A puddle grows and dries through frames in which a threshold runs over a mask; it is never scaled.
-require "RealisticBlood/RB_Store"
+require "RealisticBlood/RB_Floor"
 
 local RB = RealisticBlood
-local Shapes, Store = RB.Shapes, RB.Store
+local Shapes, Store, Floor = RB.Shapes, RB.Store, RB.Floor
 local Pools = {}
 RB.Pools = Pools
 
@@ -108,14 +108,13 @@ local function lay(p)
 end
 
 -- The quads of a puddle. They are found once the map under it is loaded.
-function Pools.pieces(p, coarse)
-    local field = coarse and "coarse" or "pieces"
-    if not p[field] then
+function Pools.pieces(p)
+    if not p.pieces then
         local home = RB.tile(floor(p.x), floor(p.y), p.z)
         if not home.square then return nil end
-        p[field] = Shapes.onFloor(home, p.midX, p.midY, Shapes.POOL_W / 2 * p.scale, Shapes.POOL_H / 2 * p.scale, p.dx, p.dy, p.flip, nil, coarse)
+        p.pieces = Shapes.onFloor(home, p.midX, p.midY, Shapes.POOL_W / 2 * p.scale, Shapes.POOL_H / 2 * p.scale, p.dx, p.dy, p.flip)
     end
-    return p[field]
+    return p.pieces
 end
 
 -- Puddles that touch: their edges must not show inside the common shape.
@@ -141,9 +140,9 @@ local function choose(home, x, y, z, kind, scale, body)
     local others = Store.poolsNear(x, y, z, 1.8)
     for i = 1, 14 do
         local shape = ZombRand(#outlines)
-        local flip = RB.chance(0.5) and 1 or -1
         local angle = start + i / 14 * PI * 2
-        local dx, dy = cos(angle), sin(angle)
+        local dir, dx, dy = Floor.direction(kind, cos(angle), sin(angle))
+        local flip = 1
         local score = RB.rnd(0, 0.6) + (dx + dy) * 0.35   -- the side the camera sees is a little better
         for k = 1, #recent do
             if recent[k] == shape then score = score - 1.5 end
@@ -164,7 +163,7 @@ local function choose(home, x, y, z, kind, scale, body)
         end)
         if not best or score > bestScore then
             best, bestScore = best or {}, score
-            best.shape, best.flip, best.dx, best.dy = shape, flip, dx, dy
+            best.shape, best.flip, best.dx, best.dy, best.dir = shape, flip, dx, dy, dir
         end
     end
     return best, bestScore
@@ -174,7 +173,7 @@ end
 local function seams(p, mat)
     if not mat.seams then return end
     local outline = outlineOf(p)
-    for _ = 1, 1 + ZombRand(2) do
+    for _ = 1, 1 + ZombRand(3) do
         local c = outline[3 + ZombRand(#outline - 3)]
         local a, b = c[1] * p.scale, c[2] * p.scale * p.flip
         local x, y = p.x + p.dx * a - p.dy * b, p.y + p.dy * a + p.dx * b
@@ -186,11 +185,13 @@ local function seams(p, mat)
     end
 end
 
--- Fine drops beside it, fewer and fewer further out.
+-- Fine drops around it, fewer and fewer further out.
 local function speckle(p)
-    local a = RB.rnd(0, PI * 2)
-    local r = RB.rnd(0.1, 0.24)
-    RB.Drops.speck(p.midX + cos(a) * r, p.midY + sin(a) * r, p.z, cos(a), sin(a), RB.rnd(0.55, 0.8), 0.8, p.born + RB.rnd(-0.4, p.grow * 0.4))
+    for _ = 1, 1 + ZombRand(3) do
+        local a = RB.rnd(0, PI * 2)
+        local r = RB.rnd(0.12, 0.34)
+        RB.Drops.speck(p.midX + cos(a) * r - p.dx * 0.1, p.midY + sin(a) * r - p.dy * 0.1, p.z, cos(a), sin(a), p.born + RB.rnd(-0.6, p.grow * 0.5))
+    end
 end
 
 -- size: smallest and largest scale of the shape; 1 is about a tile long. delay: seconds until it starts.
@@ -215,11 +216,22 @@ function Pools.start(body, x, y, z, size, delay)
         scale = scale * 0.82   -- too little room
     end
     scale = scale * RB.poolSize() * sqrt(min(2, RB.flowAmount()))
+    local size, along = Floor.size(kind, Shapes.POOL_W / 2 * scale)
+    if along / (Shapes.POOL_W / 2) > scale * 1.45 then
+        -- There is no room for a puddle, or the wound hardly bleeds: a few blots.
+        RB.Drops.splash(x, y, z, way.dx, way.dy)
+        for _ = 1, 2 do RB.Drops.mark(x + RB.bell() * 0.4, y + RB.bell() * 0.4, z, RB.rnd(0.8, 1.2)) end
+        return nil
+    end
+    -- Puddles much larger than usual, by the player's setting, have no turned pictures.
+    local turned = scale < along / (Shapes.POOL_W / 2) * 1.2 and kind or nil
+    if turned then scale = along / (Shapes.POOL_W / 2) end
     recent[#recent + 1] = way.shape
     if #recent > 5 then table.remove(recent, 1) end
     local p = {
         x = x, y = y, z = z, kind = kind, shape = way.shape, flip = way.flip, dx = way.dx, dy = way.dy, scale = scale,
         born = RB.now + delay, grow = RB.rnd(3, 6) / RB.growSpeed(), dry = RB.rnd(360, 720), wash = 0, dryAt = RB.rain, mat = mat, body = body,
+        turned = turned, size = size, dir = way.dir,
     }
     lay(p)
     Store.add(p)
@@ -236,6 +248,13 @@ function Pools.sheet(p) return Shapes.sheets[p.kind .. floor(p.shape / 3)], p.sh
 -- Puts back a puddle from the save.
 function Pools.restore(p)
     if not Shapes.outlines[p.kind] or not outlineOf(p) then return end
+    local size, along = Floor.size(p.kind, Shapes.POOL_W / 2 * p.scale)
+    local want = along / (Shapes.POOL_W / 2)
+    if want < p.scale * 1.6 and p.scale < want * 1.2 then
+        -- puddles of older saves are turned a little, to a direction there is a picture for
+        p.turned, p.size, p.scale, p.flip = p.kind, size, want, 1
+        p.dir, p.dx, p.dy = Floor.direction(p.kind, p.dx, p.dy)
+    end
     lay(p)
     Store.add(p)
     markTouching(p)

@@ -106,19 +106,72 @@ local function lyingPoint(x, y, angle, onFront, zone)
     return x + cos(angle) * along, y + sin(angle) * along
 end
 
-local function zoneHeight(chr, zone)
-    return ZONE_HEIGHT[zone] * (chr:isAnimal() and 0.6 or 1)
+-- Where a part of the body really is, not where it would be if the character stood upright: a running zombie leans far forward.
+-- The game does not give the place of a bone away, but it answers whether one is nearer to a character than some distance.
+-- Asked a few times about the character itself, that tells how far the part is from the spot between its feet. The numbers are those
+-- of the skeleton of people and zombies (SkeletonBone); animals have others.
+local BONE = { head = 6, chest = 4, belly = 3, legs = 21 }
+local FARTHEST = 1.7
+local canAsk = true
+
+local function ask(chr, other, bone, distance) return chr:DoSwingCollisionBoneCheck(other, bone, distance) end
+
+local function offset(chr, zone)
+    if not canAsk or chr:isAnimal() or not chr:hasAnimationPlayer() then return nil end
+    local ok, inside = pcall(ask, chr, chr, BONE[zone], FARTHEST)
+    if not ok then
+        canAsk = false      -- another version of the game: go by the pose alone
+        return nil
+    end
+    if not inside then return nil end
+    local low, high = 0, FARTHEST
+    for _ = 1, 7 do
+        local middle = (low + high) / 2
+        if ask(chr, chr, BONE[zone], middle) then high = middle else low = middle end
+    end
+    return (low + high) / 2
 end
 
--- Point of a wound on a character. side is the wound's angle relative to where the body faces.
-local function woundPoint(chr, zone, side)
+-- The point of a wound. from: who dealt it, to find out whether the body leans forward or back; may be nil.
+local function bodyPoint(chr, zone, from)
+    local x, y, z = chr:getX(), chr:getY(), chr:getZ()
+    local lying = isLying(chr)
     local angle = chr:getAnimAngleRadians()
-    if isLying(chr) then
-        local x, y = lyingPoint(chr:getX(), chr:getY(), angle, chr:isFallOnFront(), zone)
-        return x, y, chr:getZ() + 0.07
+    local height = ZONE_HEIGHT[zone] * (chr:isAnimal() and 0.6 or 1)
+    local d = offset(chr, zone)
+    if not d then
+        if lying then
+            x, y = lyingPoint(x, y, angle, chr:isFallOnFront(), zone)
+            return x, y, z + 0.1
+        end
+        return x, y, z + height
     end
-    local a = angle + side
-    return chr:getX() + cos(a) * 0.16, chr:getY() + sin(a) * 0.16, chr:getZ() + zoneHeight(chr, zone)
+    local way = 1
+    if lying and not chr:isFallOnFront() then way = -1 end
+    local fx, fy = cos(angle) * d, sin(angle) * d
+    if from and from ~= chr and d > 0.12 then
+        -- of the two places in question, ahead and behind, the one that is as far from the other as the bone is
+        local ax, ay = from:getX() - x, from:getY() - y
+        local ahead = math.sqrt((ax - fx) * (ax - fx) + (ay - fy) * (ay - fy))
+        local behind = math.sqrt((ax + fx) * (ax + fx) + (ay + fy) * (ay + fy))
+        if math.abs(ahead - behind) > 0.1 then
+            local near = ask(from, chr, BONE[zone], (ahead + behind) / 2)
+            if near == (ahead < behind) then way = 1 else way = -1 end
+        end
+    end
+    if lying then return x + fx * way, y + fy * way, z + 0.1 end
+    -- The further out it is, the lower: the body is tilted and the knees are bent.
+    local tilt = min(1, d / (height * 2.45))
+    return x + fx * way, y + fy * way, z + max(0.08, height * (1 - 1.5 * tilt * tilt))
+end
+Wounds.bodyPoint = bodyPoint
+
+-- Point of an open wound, on the side of the body it was made. side: its angle relative to where the body faces.
+local function woundPoint(chr, zone, side)
+    local x, y, z = bodyPoint(chr, zone, nil)
+    if isLying(chr) then return x, y, z end
+    local a = chr:getAnimAngleRadians() + side
+    return x + cos(a) * 0.14, y + sin(a) * 0.14, z
 end
 
 ---------------------------------------------------------------- open wounds
@@ -231,12 +284,8 @@ end
 
 local function answer(h, share)
     local target, kind, zone = h.target, h.kind, h.zone
-    local x, y, z = target:getX(), target:getY(), target:getZ() + zoneHeight(target, zone)
-    local tile = RB.tile(floor(x), floor(y), floor(target:getZ() + 0.01))
-    if h.lying then
-        x, y = lyingPoint(x, y, target:getAnimAngleRadians(), target:isFallOnFront(), zone)
-        z = target:getZ() + 0.1
-    end
+    local x, y, z = bodyPoint(target, zone, h.attacker)
+    local tile = RB.tile(floor(target:getX()), floor(target:getY()), floor(target:getZ() + 0.01))
     local dx, dy, up0, up1, side = momentum(kind, h.reaction, h.fx, h.fy)
     if h.lying then up0, up1 = 0.1, 0.7 end
     -- how much of a shotgun's load hit: a few pellets from afar, most of them from close by
@@ -263,7 +312,7 @@ function Wounds.answerHits()
     local share = n == 1 and 1 or max(0.4, 1.4 / n)
     for i = 1, n do
         answer(pending[i], share)
-        pending[i].target, pending[i].chr = nil, nil
+        pending[i].target, pending[i].chr, pending[i].attacker = nil, nil, nil
     end
     if started then
         local pellets = 0
@@ -306,6 +355,7 @@ function Wounds.onHit(attacker, target, weapon)
             pending[waitingHits] = h
         end
         h.target, h.kind, h.zone, h.reaction, h.lying, h.power = target, kind, zone, reaction, lying, power
+        h.attacker = attacker
         h.fx, h.fy, h.distance, h.count, h.pellets = fx, fy, distance, 1, weapon:getProjectileCount()
         h.weapon = RB.Meter.on and weapon:getFullType() or nil
     end
@@ -412,11 +462,7 @@ function Wounds.onDeath(zombie)
     RB.Drops.source = zombie
     local tile = RB.tile(floor(zombie:getX()), floor(zombie:getY()), floor(zombie:getZ() + 0.01))
     if death.cause == "crushed" then
-        local x, y, z = zombie:getX(), zombie:getY(), zombie:getZ() + ZONE_HEIGHT.head
-        if death.lying then
-            x, y = lyingPoint(x, y, zombie:getAnimAngleRadians(), zombie:isFallOnFront(), "head")
-            z = zombie:getZ() + 0.1
-        end
+        local x, y, z = bodyPoint(zombie, "head", nil)
         RB.Effects.crush(tile, x, y, z, death.dx, death.dy, death.lying)
     elseif death.cause == "vehicle" then
         RB.Effects.run(tile, zombie:getX(), zombie:getY(), zombie:getZ() + 0.35, death.dx, death.dy)
