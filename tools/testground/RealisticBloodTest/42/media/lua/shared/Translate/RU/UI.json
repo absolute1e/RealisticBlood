@@ -57,5 +57,10 @@
   "UI_RBTest_Why_gone": "Они исчезли сразу после появления, пришлите console.txt",
   "UI_optionscreen_binding_RBTest": "Полигон Realistic Blood",
   "UI_optionscreen_binding_RBTest_Next": "Следующий участок",
-  "UI_optionscreen_binding_RBTest_Menu": "Меню «Тест крови»"
+  "UI_optionscreen_binding_RBTest_Menu": "Меню «Тест крови»",
+  "UI_RBTest_Menu_Series": "Задание: дробовик 10, пистолет 5, бита 5",
+  "UI_RBTest_Series_shotgun": "Задание: 10 выстрелов из дробовика с одного места. Сделано %1 из %2. Стреляй и жди: новый зомби появится сам",
+  "UI_RBTest_Series_pistol": "Задание: 5 выстрелов из пистолета. Сделано %1 из %2. Стреляй и жди: новый зомби появится сам",
+  "UI_RBTest_Series_bat": "Задание: 5 ударов битой. Сделано %1 из %2",
+  "UI_RBTest_SeriesDone": "Задание выполнено, спасибо! Дальше можно пробовать что угодно"
 }

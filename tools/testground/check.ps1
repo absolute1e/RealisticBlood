@@ -80,7 +80,7 @@ foreach ($k in $texts.EN.Keys) {
     if (-not $r -or $r -notmatch '[\u0430-\u044F\u0451]' -or [regex]::Matches($r, '%\d').Count -ne $places -or $texts.EN[$k] -match '[^\x20-\x7E]') { "FAIL text $k"; $fits = $false }
 }
 $code = (Get-ChildItem $mod -Recurse -Filter *.lua | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
-foreach ($k in $texts.EN.Keys) { if ($k -match '^UI_RBTest_(?!Plot_|Pose_|Weapon_|Why_)(\w+)$' -and -not $code.Contains('"' + $matches[1] + '"') -and $k -ne 'UI_RBTest_Description') { "FAIL text $k is not used"; $fits = $false } }
+foreach ($k in $texts.EN.Keys) { if ($k -match '^UI_RBTest_(?!Plot_|Pose_|Weapon_|Why_|Series_)(\w+)$' -and -not $code.Contains('"' + $matches[1] + '"') -and $k -ne 'UI_RBTest_Description') { "FAIL text $k is not used"; $fits = $false } }
 if ($texts.RU.Count -ne $texts.EN.Count) { 'FAIL the languages have different texts'; $fits = $false }
 if ($fits) { "ok   texts: $($texts.RU.Count) in Russian and English, no broken letters" }
 $null = $s.AppendLine('TEXTS={' + (($texts.EN.Keys | ForEach-Object { "['$_']=$([regex]::Matches($texts.EN[$_], '%\d').Count)" }) -join ',') + '}')

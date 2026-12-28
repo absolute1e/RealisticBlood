@@ -5,7 +5,7 @@
 RealisticBloodTest = RealisticBloodTest or {}
 local T = RealisticBloodTest
 
-T.VERSION = "1.3"
+T.VERSION = "1.4"
 T.id = "RealisticBloodTest"
 T.gameMode = "Realistic Blood Test"
 T.world = "Muldraugh, KY"

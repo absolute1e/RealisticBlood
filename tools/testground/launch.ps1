@@ -58,9 +58,9 @@ while ((Get-Date) -lt $end) {
         $r.Dispose()
     } catch { continue }
     foreach ($l in $all) { if ($l -match '\[RBTEST\] (.*)$' -and -not $seen[$l]) { $seen[$l] = $true; "[$([int]((Get-Date) - $began).TotalSeconds) s] $($matches[1])" } }
-    if ($all -match '\[RBTEST\] (check after 2 s at upstairs|FAILED|.*GIVEN UP)') { Start-Sleep -Seconds 3; break }
+    if ($all -match '\[RBTEST\] (check after 2 s at|SERIES shotgun|FAILED|.*GIVEN UP)') { Start-Sleep -Seconds 3; break }
 }
 $bad = @($all | Where-Object { $_ -match 'RBT_\w+\.lua|RB_\w+\.lua|attempted index|tried to call' -and $_ -notmatch 'overrides|loading' })
 "mark still there: $(Test-Path $mark); lines with Lua errors: $($bad.Count)"
 $bad | Select-Object -First 8 | ForEach-Object { $_.Substring(0, [math]::Min(260, $_.Length)) }
-if ($all -match '\[RBTEST\] check after 2 s at upstairs: there 1' -and -not ($all -match '\[RBTEST\] .*(GIVEN UP|FAILED)')) { 'READY' } else { 'NOT READY' }
+if ($all -match '\[RBTEST\] (check after 2 s at \S+ (there 1|there 0, dead already 1)|SERIES shotgun)' -and -not ($all -match '\[RBTEST\] .*(GIVEN UP|FAILED)')) { 'READY' } else { 'NOT READY' }

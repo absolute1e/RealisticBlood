@@ -95,9 +95,7 @@ function T.autoBuild()
     local fine, wanted = pcall(take, BUILD)
     if not (fine and wanted) then return false end
     T.onBuilt = function()
-        T.give(T.WEAPONS[1])
-        T.give(T.WEAPONS[2])
-        T.standard()
+        T.startSeries()
         T.say("Ready", T.keyOf("RBTest_Menu"))
         T.wake()
     end

@@ -57,5 +57,10 @@
   "UI_RBTest_Why_gone": "They vanished right after they appeared, please send console.txt",
   "UI_optionscreen_binding_RBTest": "Realistic Blood test ground",
   "UI_optionscreen_binding_RBTest_Next": "Next plot",
-  "UI_optionscreen_binding_RBTest_Menu": "Menu \"Blood test\""
+  "UI_optionscreen_binding_RBTest_Menu": "Menu \"Blood test\"",
+  "UI_RBTest_Menu_Series": "Task: shotgun 10, pistol 5, bat 5",
+  "UI_RBTest_Series_shotgun": "Task: 10 shots of the shotgun from one place. Done %1 of %2. Shoot and wait: the next zombie comes by itself",
+  "UI_RBTest_Series_pistol": "Task: 5 shots of the pistol. Done %1 of %2. Shoot and wait: the next zombie comes by itself",
+  "UI_RBTest_Series_bat": "Task: 5 blows with the bat. Done %1 of %2",
+  "UI_RBTest_SeriesDone": "The task is done, thank you! Now try whatever you like"
 }

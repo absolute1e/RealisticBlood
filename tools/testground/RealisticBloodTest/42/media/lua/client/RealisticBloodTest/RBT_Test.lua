@@ -303,12 +303,68 @@ end
 
 -- One standing zombie on every plot, all in the same place and at the same distance each time.
 function T.standard()
+    T.stopSeries()
     T.clear()
     runs = runs + 1
     run = runs
     T.log(string.format("STANDARD TEST %d | mode %s | blood mod %s | %s", run, T.mode(), T.bloodVersion(), T.night and "night" or "day"))
     for _, p in ipairs(T.plots) do T.spawn(p, "stands", 1) end
     T.go(T.plots[1])
+end
+
+---------------------------------------------------------------- the series: many shots from one place
+
+-- weapon: number in T.WEAPONS. The ground changes the weapon and places the next zombie by itself; the player only shoots.
+T.SERIES = { { weapon = 2, count = 10 }, { weapon = 1, count = 5 }, { weapon = 3, count = 5 } }
+local SERIES_PLOT, SERIES_WAIT = "light-tiles", 4000      -- milliseconds to look at what a shot left
+local series = nil
+
+local function seriesZombie()
+    T.clear()
+    local p, step = series.plot, T.SERIES[series.step]
+    T.give(T.WEAPONS[step.weapon])
+    T.go(p)
+    -- for a blow one has to stand close
+    if not T.WEAPONS[step.weapon].ammo then getPlayer():setX(p.x + p.zombie[1] + 1.6) end
+    T.spawn(p, "stands", 1)
+    series.nextAt = nil
+end
+
+function T.startSeries()
+    series = { step = 1, done = 0 }
+    for _, p in ipairs(T.plots) do if p.id == SERIES_PLOT then series.plot = p end end
+    T.log(string.format("SERIES begins | mode %s | blood mod %s", T.mode(), T.bloodVersion()))
+    seriesZombie()
+end
+
+function T.stopSeries() series = nil end
+
+function T.seriesText()
+    if not series then return nil end
+    return T.text("Series_" .. T.WEAPONS[T.SERIES[series.step].weapon].id, tostring(series.done), tostring(T.SERIES[series.step].count))
+end
+
+local function seriesHit(weapon, dead)
+    if not series or series.nextAt then return end
+    local step = T.SERIES[series.step]
+    if weapon ~= T.WEAPONS[step.weapon].item then return end
+    series.done = series.done + 1
+    T.log("SERIES " .. T.WEAPONS[step.weapon].id .. " " .. series.done .. " of " .. step.count)
+    if dead or series.done >= step.count then series.nextAt = getTimestampMs() + SERIES_WAIT end
+end
+
+local function seriesStep()
+    if not series or not series.nextAt or isGamePaused() or getTimestampMs() < series.nextAt then return end
+    if series.done >= T.SERIES[series.step].count then
+        if not T.SERIES[series.step + 1] then
+            series = nil
+            T.log("SERIES done")
+            T.say("SeriesDone")
+            return
+        end
+        series.step, series.done = series.step + 1, 0
+    end
+    seriesZombie()
 end
 
 ---------------------------------------------------------------- the log
@@ -348,6 +404,7 @@ local function tellHits()
         T.log(string.format("HIT place %s, floor %d | weapon %s | pose %s | %.1f tiles, reports %d | killed %s | mode %s | blood mod %s | %s | test %s", h.place,
             h.level, h.weapon, h.pose, h.distance, h.pellets, z:isDead() and "yes" or "no", T.mode(), T.bloodVersion(), T.night and "night" or "day",
             run and "standard " .. run or "free"))
+        seriesHit(h.weapon, z:isDead())
     end
     hits, order = {}, {}
 end
@@ -358,6 +415,7 @@ function T.onTick()
     T.buildStep()
     tellHits()
     placeZombies()
+    seriesStep()
     timer = timer + 1
     if timer % 30 == 0 then keepDown() end
 end

@@ -29,6 +29,7 @@ local function fill(context)
         return
     end
     menu:addOption(T.text("Menu_Standard"), nil, function() T.standard() end)
+    menu:addOption(T.text("Menu_Series"), nil, function() T.startSeries() end)
     menu:addOption(T.text("Menu_Next", T.keyOf("RBTest_Next")), nil, function() T.next() end)
     menu:addOption(T.text("Menu_Clear"), nil, function()
         T.clear()
@@ -78,7 +79,7 @@ Events.OnKeyPressed.Add(function(key)
 end)
 
 -- The line at the top of the screen.
-local line, lineAt = nil, 0
+local line, second, lineAt = nil, nil, 0
 Events.OnPostUIDraw.Add(function()
     if not T.active() or not getPlayer() or not T.isBuilt() then return end
     local now = getTimestampMs()
@@ -86,8 +87,10 @@ Events.OnPostUIDraw.Add(function()
         lineAt = now
         local fine, text = pcall(T.hintText)
         line = fine and text or nil
+        second = T.seriesText()
     end
     if line then getTextManager():DrawStringCentre(UIFont.Medium, getCore():getScreenWidth() / 2, 44, line, 1, 1, 0.75, 1) end
+    if second then getTextManager():DrawStringCentre(UIFont.Medium, getCore():getScreenWidth() / 2, 70, second, 1, 0.75, 0.45, 1) end
 end)
 
 ---------------------------------------------------------------- the camera must not move while somebody aims
