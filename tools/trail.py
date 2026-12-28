@@ -23,12 +23,12 @@ for k in range(SHAPES):
     r=rng.uniform(1.9,2.7); long=rng.uniform(4,7); top=rng.uniform(3,4.5)
     blot=r*np.where(y<top,np.sqrt(np.clip(1-((y-top)/top)**2,0,1)),np.exp(-((y-top)/long)**2))
     # the trail: thinner and thinner, never even
-    thin=(1.2-.4*smooth(y/160))*(1+.26*soft(wave(rng,n,70),8))
-    for _ in range(int(rng.integers(5,9))): b=rng.uniform(14,H); thin+=rng.uniform(.25,.75)*np.exp(-((y-b)/rng.uniform(1.2,3.2))**2)      # beads
+    thin=(.92-.27*smooth(y/110))*(1+.22*soft(wave(rng,n,70),8))
+    for _ in range(int(rng.integers(5,9))): b=rng.uniform(14,H); thin+=rng.uniform(.2,.6)*np.exp(-((y-b)/rng.uniform(1.2,3.2))**2)      # beads
     for _ in range(int(rng.integers(4,8))): b=rng.uniform(22,H); thin*=1-rng.uniform(.6,1)*np.exp(-((y-b)/rng.uniform(.9,2.2))**2)       # torn
-    half=np.maximum(blot,thin*smooth((y-1)/3)); ragged=soft(wave(rng,n,150),4)*.22; left,right=half+ragged,half-soft(wave(rng,n,150),4)*.22
+    half=np.maximum(blot,thin*smooth((y-1)/3)); ragged=soft(wave(rng,n,150),4)*.15; left,right=half+ragged,half-soft(wave(rng,n,150),4)*.15
     d=np.minimum(x[None,:]-(c-left)[:,None],(c+right)[:,None]-x[None,:])          # pixels from the edge inwards
-    A=smooth(d*1.05+.5); L=down(A*(.80-.22*smooth(d/2)))/np.maximum(down(A),1e-3); grain=wave(rng,n,90)[:,None]*.16
+    A=smooth(d*1.3+.5); L=down(A*(.80-.22*smooth(d/2)))/np.maximum(down(A),1e-3); grain=wave(rng,n,90)[:,None]*.16
     for j,f in enumerate((0,3,6,9,12)):
         t=f/15; put(k*(W+1)*6+j*(W+1),0,down(A*.96*smooth((d/2.2+.25+grain-t*1.15)/.3+(1 if f==0 else 0))),col['wet'],L)
     put(k*(W+1)*6+5*(W+1),0,down(A*.88),col['dry'],np.full((H,W),.9))

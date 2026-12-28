@@ -53,6 +53,18 @@ local function startRun(m, volume, delay)
     return Store.add(m)
 end
 
+-- Two runs side by side would flow into one: true if there is one already within a few pixels of this place.
+local BESIDE = 0.1
+local function crowded(tile, axis, x, y)
+    local c = Store.chunk(floor(tile.x / 8), floor(tile.y / 8), tile.z)
+    if not c then return false end
+    for i = 1, #c.marks do
+        local m = c.marks[i]
+        if m.kind == "trail" and not m.gone and m.tile == tile and m.axis == axis and abs(axis == 1 and m.y - y or m.x - x) < BESIDE then return true end
+    end
+    return false
+end
+
 -- A run below a point of a face. volume: size of the drop it leaves at the foot. delay: how long the drop gathers.
 local function addRun(h, volume, delay, du, dz, born)
     if running >= MOST_RUNNING then return end
@@ -69,8 +81,9 @@ local function addRun(h, volume, delay, du, dz, born)
         if m.from then m[field] = max(m.from + 0.04, m[field]) end
         if m.to then m[field] = min(m.to - 0.04, m[field]) end
     end
-    if m.z - m.bottom < 0.02 then return end
+    if m.z - m.bottom < 0.02 or crowded(m.tile, m.axis, m.x, m.y) then return end
     startRun(m, volume, delay)
+    return true
 end
 
 -- A mark from a save. Runs of older versions that were still on their way go on as new ones.
@@ -117,7 +130,9 @@ function Faces.splash(h, size, born)
     Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.85, 1.1), false, 0, 0, nil, born))
     local runs = RB.chance(0.75) and 1 + ZombRand(size > 0.4 and 2 or 1) or 0
     for _ = 1, runs do
-        addRun(h, RB.rnd(0.03, 0.1) * min(1.4, size * 2.5), RB.rnd(0.6, 5), RB.bell() * size * 0.2, -RB.rnd(0, size * 0.06), born)
+        for _ = 1, 3 do
+            if addRun(h, RB.rnd(0.03, 0.1) * min(1.4, size * 2.5), RB.rnd(0.6, 5), RB.bell() * size * 0.35, -RB.rnd(0, size * 0.06), born) then break end
+        end
     end
 end
 
