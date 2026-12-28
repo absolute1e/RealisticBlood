@@ -15,6 +15,8 @@ local pools = { first = 1, last = 0, n = 0 }
 local live = {}     -- blood that changes with every frame: it spreads, runs down or grows
 
 Store.live = function() return live end
+-- For the debug counter, since the game was loaded.
+Store.made, Store.madePools, Store.trimmed = 0, 0, 0
 function Store.count(isPool) return (isPool and pools or marks).n end
 
 local function keyOf(cx, cy, z) return ((z + 32) * 262144 + cy) * 262144 + cx end
@@ -65,8 +67,12 @@ local function trim(list, limit)
             over = over - 1
             if m.fade and not m.hurried and over < limit * 0.15 then
                 RB.hurry(m)
-                if m.hurried then Store.changed(m.chunk) end
+                if m.hurried then
+                    Store.trimmed = Store.trimmed + 1
+                    Store.changed(m.chunk)
+                end
             elseif not m.hurried then
+                Store.trimmed = Store.trimmed + 1
                 Store.remove(m)
             end
         end
@@ -108,6 +114,7 @@ function Store.add(m)
     list[list.last] = m
     list.n = list.n + 1
     live[#live + 1] = m
+    if m.isPool then Store.madePools = Store.madePools + 1 else Store.made = Store.made + 1 end
     if not m.isPool then countOnTile(m, 1) end
     local limit = m.isPool and RB.limits().pools or RB.limits().marks
     if list.n > limit then trim(list, limit) end
@@ -158,5 +165,6 @@ end
 
 function Store.reset()
     chunks, live = {}, {}
+    Store.made, Store.madePools, Store.trimmed = 0, 0, 0
     marks, pools = { first = 1, last = 0, n = 0 }, { first = 1, last = 0, n = 0 }
 end

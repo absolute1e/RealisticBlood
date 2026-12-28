@@ -23,6 +23,9 @@ local unused = {}
 local counts = { all = 0, bit = 0, thread = 0, puff = 0, flesh = 0 }
 
 Drops.air = function() return air end
+-- For the debug counter: made since the game was started, and what found no room.
+Drops.made = { bit = 0, thread = 0, puff = 0, flesh = 0 }
+Drops.refused = 0
 
 -- For the debug counter: particles, changing marks, chunks on the screen.
 function Drops.counts() return counts, #Store.live(), RB.Render.visible() end
@@ -56,7 +59,11 @@ end
 
 -- A particle to be filled in: "bit" (a drop), "flesh", "thread" or "puff". Nil if there is no room for it.
 function Drops.particle(kind)
-    if #air >= RB.limits().active * RB.load and not makeRoom(kind) then return nil end
+    if #air >= RB.limits().active * RB.load and not makeRoom(kind) then
+        Drops.refused = Drops.refused + 1
+        return nil
+    end
+    Drops.made[kind] = Drops.made[kind] + 1
     local p = unused[#unused]
     if p then unused[#unused] = nil else p = { hit = Path.newEnd() } end
     p.kind, p.born, p.traced = kind, RB.now, false
@@ -271,4 +278,5 @@ function Drops.reset()
     air = {}
     for kind in pairs(counts) do counts[kind] = 0 end
     Drops.source = nil
+    Drops.refused = 0
 end

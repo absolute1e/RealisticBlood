@@ -257,10 +257,18 @@ function Wounds.answerHits()
     if waitingHits == 0 then return end
     local n = waitingHits
     waitingHits = 0
+    local meter = RB.Meter
+    local started, before = nil, nil
+    if meter.on then started, before = getTimestampMs(), meter.particlesMade() end
     local share = n == 1 and 1 or max(0.4, 1.4 / n)
     for i = 1, n do
         answer(pending[i], share)
         pending[i].target, pending[i].chr = nil, nil
+    end
+    if started then
+        local pellets = 0
+        for i = 1, n do pellets = pellets + pending[i].count end
+        meter.hit(pending[1].weapon or "?", pending[1].distance, n, pellets, started, before)
     end
 end
 
@@ -299,6 +307,7 @@ function Wounds.onHit(attacker, target, weapon)
         end
         h.target, h.kind, h.zone, h.reaction, h.lying, h.power = target, kind, zone, reaction, lying, power
         h.fx, h.fy, h.distance, h.count, h.pellets = fx, fy, distance, 1, weapon:getProjectileCount()
+        h.weapon = RB.Meter.on and weapon:getFullType() or nil
     end
     if instanceof(target, "IsoZombie") then
         local dx, dy = momentum(kind, reaction, fx, fy)

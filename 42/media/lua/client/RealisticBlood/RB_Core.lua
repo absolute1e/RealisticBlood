@@ -4,7 +4,7 @@ require "PZAPI/ModOptions"
 RealisticBlood = RealisticBlood or {}
 local RB = RealisticBlood
 
-RB.VERSION = "3.1 (test 1)"
+RB.VERSION = "3.1 (test 2)"
 RB.now = 0            -- seconds of unpaused play time since the world was loaded
 RB.raining = false
 
@@ -84,6 +84,8 @@ local optGuard = tick("fpsGuard", "Guard", true)
 local optDebug = tick("debug", "Debug", false)
 
 function RB.limits() return QUALITY[optQuality:getValue()] or QUALITY[2] end
+local QUALITY_NAMES = { "low", "medium", "high" }
+function RB.qualityName() return QUALITY_NAMES[optQuality:getValue()] or "?" end
 function RB.debug() return optDebug:getValue() == true end
 
 -- How much of the short-lived effects is shown: 1, or less while the frame rate is down.

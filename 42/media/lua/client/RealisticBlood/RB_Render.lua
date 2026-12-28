@@ -72,6 +72,7 @@ local FACE, FACE_SMALL, FLOOR, FLOOR_SMALL, POOL_DRY, POOL_WET, POOL_TOP, OVER =
 local LAYERS = 8
 local SMALL = { [FACE_SMALL] = true, [FLOOR_SMALL] = true, [OVER] = true }
 local FAR_ZOOM = 1.6
+local SECTION = { [FLOOR_SMALL] = "marks", [POOL_TOP] = "puddles", [OVER] = "marks" }   -- for the counter: what ends with a layer
 
 local REST = 0.4          -- seconds between two makings of the same chunk's lists
 local LIGHT_EVERY = 0.5
@@ -464,7 +465,6 @@ function Render.ground(pi)
         local player = getSpecificPlayer(pi)
         if player then Render.lying(pi, player:getX(), player:getY(), floor(player:getZ() + 0.01)) end
     end
-    Meter.draw()
 end
 
 function Render.lying(pi, px, py, pz)
@@ -501,6 +501,7 @@ function Render.lying(pi, px, py, pz)
     end
     makeLive(view, pi)
     measureCamera(pi)
+    Meter.lap("lists")
     begin()
     local far = zoomNow > FAR_ZOOM
     for layer = 1, LAYERS do
@@ -510,12 +511,16 @@ function Render.lying(pi, px, py, pz)
                 if set then drawList(set[layer]) end
             end
         end
+        if SECTION[layer] then Meter.lap(SECTION[layer]) end
     end
     for layer = 1, LAYERS do
         if not (far and SMALL[layer]) then drawList(live[layer]) end
+        if SECTION[layer] then Meter.lap(SECTION[layer]) end
     end
     finish()
+    Meter.lap("marks")
     Bodies.draw(chunks, pi, pz, near, px, py)
+    Meter.lap("bodies")
 end
 
 ---------------------------------------------------------------- air
@@ -634,7 +639,7 @@ function Render.air()
         end
         finish()
     end
-    Meter.draw()
+    Meter.lap("particles")
 end
 
 function Render.reset()

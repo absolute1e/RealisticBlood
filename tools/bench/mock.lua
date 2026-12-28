@@ -82,6 +82,7 @@ local cell={getGridSquare=function(_,x,y,z)
   if not s then s=setmetatable({x=x,y=y,z=z,k=kk,solid=((z==0 or World.upper and z==1) and not World.holes[kk])},Sq) squares[kk]=s end
   return s end}
 function cell:gridSquareIsSnow() return World.snow end
+function cell:getZombieList() local l={} for _,a in ipairs(Actors) do if a.class=='IsoZombie' and not a.gone then l[#l+1]=a end end return {size=function() return #l end,get=function(_,i) return l[i+1] end} end
 function getCell() return cell end
 function wallW(x,y) World.walls["W"..k(x,y,0)]=true end
 function wallN(x,y) World.walls["N"..k(x,y,0)]=true end
@@ -127,9 +128,9 @@ function getPlayer() return Player end
 function Chr:isLocalPlayer() return true end
 function getSpecificPlayer(i) return i==0 and Player or nil end
 FPS=60 function getAverageFPS() return FPS end
-UIFont={Small=1} function getTextManager() return {DrawString=function() end} end
+function getCPUTime() return 2 end function getGPUTime() return 3 end UIFont={Small=1} function getTextManager() return {DrawString=function() end} end
 function getNumActivePlayers() return 1 end
-function weapon(cat,dmg,ranged,falloff) return {getProjectileCount=function() return falloff and 9 or 1 end,isRanged=function() return ranged==true end,isRangeFalloff=function() return falloff==true end,
+function weapon(cat,dmg,ranged,falloff) return {getFullType=function() return 'Base.'..(ranged and (falloff and 'Shotgun' or 'Pistol') or cat) end,getProjectileCount=function() return falloff and 9 or 1 end,isRanged=function() return ranged==true end,isRangeFalloff=function() return falloff==true end,
  getProjectileCount=function() return falloff and 9 or 1 end,getMaxDamage=function() return dmg end,isOfWeaponCategory=function(_,c) assert(c) return c==cat end} end
 -- drawing
 Draws=0 Record=false
