@@ -296,6 +296,27 @@ function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height)
     return list
 end
 
+-- An upright picture of the floor (RB_Floor) as a few level bands that lie on open, flat ground. (left, top): its upper left corner on the map in
+-- pixels, (u, v): its place in the sheet, all in pixels. size: of the sheet. Nil if there is a wall, furniture or an edge under it.
+local BAND = 16      -- height of a band in pixels, half a tile of depth
+function Shapes.picture(tile, left, top, w, h, u, v, size)
+    local flat = top + tile.z * 192
+    local x0, x1 = (left / 64 + flat / 32) / 2, ((left + w) / 64 + (flat + h) / 32) / 2
+    local y0, y1 = (flat / 32 - (left + w) / 64) / 2, ((flat + h) / 32 - left / 64) / 2
+    if not isOpen(tile, floor(x0), floor(x1), floor(y0), floor(y1)) then return nil end
+    local list = {}
+    local n = max(1, floor(h / BAND + 0.5))
+    for i = 1, n do
+        local a, b = h * (i - 1) / n, h * i / n
+        local X, near, far = (left + w / 2) / 64, (flat + b) / 32, (flat + a) / 32
+        local lift = (near - far) / 4 + ABOVE
+        local x, y = (X + (near + far) / 2) / 2 + lift, ((near + far) / 2 - X) / 2 + lift
+        list[i] = { tile = tile, x = x, y = y, z = tile.z, x1 = left, y1 = top + a, x2 = left + w, y2 = top + a, x3 = left + w, y3 = top + b, x4 = left, y4 = top + b,
+            u1 = u / size, v1 = (v + a) / size, u2 = (u + w) / size, v2 = (v + a) / size, u3 = (u + w) / size, v3 = (v + b) / size, u4 = u / size, v4 = (v + b) / size }
+    end
+    return list
+end
+
 local METRES = 2.45   -- in one floor level
 Shapes.METRES = METRES
 

@@ -1,0 +1,4 @@
+-- one shot, frame by frame: what lies on the floor must not change
+local R=RealisticBlood setTick(1/60) local W=weapon("none",2,true,true) local V=VER or "new"
+for _,m in ipairs(GROUNDS or {"Concrete","Grass","Wood","Ceramic"}) do for _,tuft in ipairs(m=="Grass" and {false,true} or {false}) do seed(7) clear() World.defaultMat=m if tuft then World.tufts=function(x,y) return (x+y)%3>0 end end run(.2) Player.x=103.5 Player.y=100.5 local z=newChr("IsoZombie",101.5,100.5,0) z.reaction="ShotHeadFwd" z.pose="stands" for i=1,7 do fire("OnWeaponHitCharacter",Player,z,W,1) end
+ local name="shots/f_"..V.."_"..m..(tuft and "T" or "") for f=1,96 do fire("OnTick") if f>=24 and (f<=60 and f%2==0 or f%12==0) then snap(name.."_"..string.format("%03d",f)..".txt") else fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end print(V,m,tuft,"marks",R.Store.count(false)) end end

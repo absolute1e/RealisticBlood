@@ -65,11 +65,11 @@ end
 --   each map chunk, and put together anew when blood was added or has dried a step further, at most one chunk in a frame.
 
 -- Order of drawing. Small marks have layers of their own: they are left out when the camera is far away.
-local FACE, FACE_SMALL, FLOOR, FLOOR_SMALL, POOL_DRY, POOL_WET, POOL_TOP, OVER = 1, 2, 3, 4, 5, 6, 7, 8
-local LAYERS = 8
+local FACE, FACE_SMALL, FLOOR, FLOOR_SMALL, POOL_DRY, POOL_WET, POOL_TOP, OVER, GRASS = 1, 2, 3, 4, 5, 6, 7, 8, 9
+local LAYERS = 9
 local SMALL = { [FACE_SMALL] = true, [FLOOR_SMALL] = true, [OVER] = true }
 local FAR_ZOOM = 1.6
-local SECTION = { [FLOOR_SMALL] = "marks", [POOL_TOP] = "puddles", [OVER] = "marks" }   -- for the counter: what ends with a layer
+local SECTION = { [FLOOR_SMALL] = "marks", [POOL_TOP] = "puddles", [GRASS] = "marks" }   -- for the counter: what ends with a layer
 
 local REST = 0.4          -- seconds between two makings of the same chunk's lists
 local LIGHT_EVERY = 0.5
@@ -136,6 +136,31 @@ local function put(layer, sheet, cell, pieces, r, g, b, a, player)
     list.n = n
 end
 
+-- Adds the pieces of a mark over tufts of grass. The pictures have the colours of blood and are multiplied by their strength already.
+local function addOverGrass(m, frame, a)
+    local list, light = target[GRASS], RB.light(m.tile, target.player)
+    if target ~= live then noteTile(target, m.tile, light) end
+    local texture = Floor.sheet(m.sheet)
+    if not texture or not light.seen or m.tile.z < target.level and covered(m.tile, target.level) then return end
+    local n = list.n
+    local shift = frame * (m.w + 1) / 2048
+    for i = 1, #m.onGrass do
+        local p = m.onGrass[i]
+        n = n + 1
+        local e = list[n]
+        if not e then
+            e = {}
+            list[n] = e
+        end
+        e.t, e.p, e.light = texture, p, light
+        e.r0, e.g0, e.b0, e.a = a, a, a, a
+        e.r, e.g, e.b = a * light.fr, a * light.fg, a * light.fb
+        e.u1, e.v1, e.u2, e.v2 = p.u1 + shift, p.v1, p.u2 + shift, p.v2
+        e.u3, e.v3, e.u4, e.v4 = p.u3 + shift, p.v3, p.u4 + shift, p.v4
+    end
+    list.n = n
+end
+
 -- Whether a point can be on the screen at the present zoom. The camera may be some tiles off the player.
 local halfWide, halfHigh, zoomNow = 30, 30, 1
 
@@ -150,7 +175,7 @@ local function near(x, y, px, py)
     return abs(dx - dy) < halfWide and abs(dx + dy) < halfHigh
 end
 
-local function drawList(list)
+local function drawAll(list)
     local count = list.n
     if count == 0 then return end
     local north, renderer = IsoDirections.N, getRenderer()
@@ -169,6 +194,14 @@ local function drawList(list)
         end
     end
     Meter.quads = Meter.quads + drawn
+end
+
+-- The pictures of layer GRASS are multiplied by their strength already.
+local function drawList(list, layer)
+    if layer ~= GRASS or list.n == 0 then return drawAll(list) end
+    getRenderer():glBlendFunc(1, 771)
+    drawAll(list)
+    getRenderer():glBlendFunc(770, 771)
 end
 
 -- One layer of a mark at a frame between two: the next frame in full, and this one fading out over it. What
@@ -283,6 +316,16 @@ local function putFace(m, pi)
 end
 
 local function putMark(m, pi)
+    if m.onGrass then
+        target.player = pi
+        local left = Floor.layers(m, addOverGrass)
+        if left == false then return Store.remove(m) end
+        if target ~= live and left then
+            local stage = RB.stage(m)
+            if stage then planNext(m, stage) end
+        end
+        return
+    end
     if m.axis then putFace(m, pi) else putFloor(m, pi) end
 end
 
@@ -353,7 +396,7 @@ local function make(c, set, pi, level)
     Store.tidy(c)
     for i = 1, #c.marks do
         local m = c.marks[i]
-        if not m.isLive and not m.gone and not Floor.takes(m) then putMark(m, pi) end
+        if not m.isLive and not m.gone and (m.onGrass or not Floor.takes(m)) then putMark(m, pi) end
     end
     for i = 1, #c.pools do
         local p = c.pools[i]
@@ -435,6 +478,9 @@ local function makeLive(view, pi)
                 Store.remove(m)
                 keep = false
             end
+        elseif keep and m.onGrass then
+            local set = c.views[pi]
+            if not onScreen or (set and set.built >= m.version) then keep = false end
         elseif keep and not m.run and restsAt(m) <= RB.now then
             if m.isLive then
                 m.isLive = false
@@ -453,8 +499,8 @@ local function makeLive(view, pi)
         if keep then
             n = n + 1
             list[n] = m
-            if onScreen and RB.now >= m.born and (m.pieces or m.kind == "run" or laying > 0) then
-                if not m.pieces then laying = laying - 1 end
+            if onScreen and RB.now >= m.born and (m.pieces or m.onGrass or m.kind == "run" or laying > 0) then
+                if not m.pieces and not m.onGrass then laying = laying - 1 end
                 if m.isPool then putPool(m, pi) else putMark(m, pi) end
             end
         end
@@ -514,13 +560,13 @@ function Render.lying(pi, px, py, pz)
         if not (far and SMALL[layer]) then
             for i = 1, count do
                 local set = chunks[i].views[pi]
-                if set then drawList(set[layer]) end
+                if set then drawList(set[layer], layer) end
             end
         end
         if SECTION[layer] then Meter.lap(SECTION[layer]) end
     end
     for layer = 1, LAYERS do
-        if not (far and SMALL[layer]) then drawList(live[layer]) end
+        if not (far and SMALL[layer]) then drawList(live[layer], layer) end
         if SECTION[layer] then Meter.lap(SECTION[layer]) end
     end
     finish()

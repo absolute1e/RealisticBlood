@@ -22,9 +22,10 @@ local floor, min, max, abs, cos, sin, atan2 = math.floor, math.min, math.max, ma
 local PI = math.pi
 
 local TURNED = RB.TURNED
+local SHEET = 2048        -- width and height of the sheets in pixels
 Floor.MOST_ON_TILE = 60   -- marks on one tile; the same for every quality, so that changing it never touches old blood
-local PIECES = 30         -- pieces hung up in one frame at most, more while a game is being loaded
-local OVERLAP = 6         -- frames a mark is still drawn the old way after it was hung up, until the floor shows it
+local PIECES = 40         -- pieces hung up in one frame at most, more while a game is being loaded
+local MOST_ON_GRASS = 4   -- marks of one map chunk that are drawn over tufts of grass
 
 ---------------------------------------------------------------- which picture
 
@@ -77,6 +78,9 @@ local function sheetOf(n)
     return nil
 end
 
+-- The texture of a sheet, nil while it loads.
+function Floor.sheet(n) return sheetOf(n) end
+
 function Floor.preload()
     for n = 0, RB.TURNED_SHEETS - 1 do sheetOf(n) end
 end
@@ -95,6 +99,9 @@ local function newPiece(n)
     local texture = sheet:split("RB_piece", 0, 0, 1, 1):splitIcon()
     local sprite = IsoSprite.CreateSprite(IsoSpriteManager.instance)
     sprite:LoadSingleTexture("RB_piece_Icon")
+    -- With this the game gives it the depth of a floor and cuts it off at the edges of the tile; otherwise it takes it for a whole block, and
+    -- the parts that reach over the upper edges are drawn twice, by both tiles.
+    sprite:getProperties():set("FloorOverlay")
     return { sheet = n, texture = texture, sprite = sprite }
 end
 
@@ -114,15 +121,19 @@ end
 local function keyOf(x, y, z) return ((z + 32) * 1048576 + y) * 1048576 + x end
 
 -- The uppermost layer of the floor: a rug lies over the boards.
+-- Second: whether tufts of grass stand on it. They are objects of their own, which the game draws over the floor.
 local function floorObject(square)
     local objects = square:getObjects()
-    local best = nil
+    local best, grass = nil, false
     for i = 0, objects:size() - 1 do
         local object = objects:get(i)
         local props = object:getProperties()
-        if props and (props:has(IsoFlagType.solidfloor) or props:get("RenderLayer") == "Floor") then best = object end
+        if props then
+            if props:has(IsoFlagType.solidfloor) or props:get("RenderLayer") == "Floor" then best = object
+            elseif props:has(IsoFlagType.canBeRemoved) or props:has(IsoFlagType.attachedFloor) then grass = true end
+        end
     end
-    return best or square:getFloor()
+    return best or square:getFloor(), grass
 end
 
 local function cellAt(x, y, z)
@@ -131,13 +142,13 @@ local function cellAt(x, y, z)
     if cell and cell.object then return cell end
     local square = getCell():getGridSquare(x, y, z)
     if not square then return nil end
-    local object = floorObject(square)
+    local object, grass = floorObject(square)
     if not object then return nil end
     if not cell then
         cell = { x = x, y = y, z = z, pieces = {} }
         cells[key] = cell
     end
-    cell.object, cell.square = object, square
+    cell.object, cell.square, cell.grass = object, square, grass
     return cell
 end
 
@@ -324,8 +335,8 @@ local function shown(state, layer, all)
     return frame, alpha
 end
 
--- Hangs up a mark. Returns how many pieces, or nil if the map or a sheet is not there yet.
-local function hangUp(m)
+-- Works out where the pieces of a mark go. Nil if the map or a sheet is not there yet.
+local function plan(m)
     local t = TURNED[m.turned]
     local ground = t.grounds == 2 and m.tile.mat.look ~= "smooth" and 1 or 0
     local index = (((ground * #t.sizes + m.size - 1) * t.shapes + m.shape) * t.dirs) + m.dir
@@ -336,8 +347,6 @@ local function hangUp(m)
     local mx, my = m.midX or m.x, m.midY or m.y
     -- the picture on the map, in pixels
     local left, top = round((mx - my) * 64) + at[i + 6], round((mx + my) * 32) - z * 192 + at[i + 7]
-    local state, all = lookAt(m)
-    if not state then return state == false and 0 or nil end
     local home = RB.tile(floor(m.x), floor(m.y), z)
     if not home.square then return nil end
     local places, count = {}, 0
@@ -367,8 +376,37 @@ local function hangUp(m)
             end
         end
     end
-    m.pieces = nil
-    m.hung, m.places, m.hungAt = {}, places, Floor.frame
+    m.pieces, m.places, m.planned = nil, places, true
+    m.sheet, m.left, m.top, m.u, m.v, m.w, m.h = sheet, left, top, u, v, w, h
+    return true
+end
+
+-- Tufts of grass would hide the blood under them. A few large marks of each map chunk lie on top of them and are drawn by the mod instead; the
+-- others are a part of the floor and seen between the tufts. This is decided once for a mark and never changes, and both use the same pictures.
+local function overGrass(m)
+    local c = m.chunk
+    if m.small or m.isPool or (c.onGrass or 0) >= MOST_ON_GRASS then return end
+    local grass = false
+    for k = 1, #m.places do grass = grass or m.places[k].cell.grass end
+    if not grass then return end
+    local quads = RB.Shapes.picture(m.tile, m.left, m.top, m.w, m.h, m.u, m.v, SHEET)
+    if not quads then return end
+    m.onGrass, c.onGrass, m.places = quads, (c.onGrass or 0) + 1, {}
+    Store.changed(c)
+    m.version = c.version
+    Store.wake(m)
+end
+
+-- Hangs up a mark. Returns how many pieces, or nil if the map or a sheet is not there yet.
+local function hangUp(m)
+    local state, all = lookAt(m)
+    if not state then return state == false and 0 or nil end
+    if not m.planned and not plan(m) then return nil end
+    m.planned = nil
+    if m.onGrass then m.places = {} else overGrass(m) end
+    local places = m.places
+    local count = #places
+    m.hung = {}
     for layer = 1, 4 do
         local frame, alpha = shown(state, layer, all)
         if alpha > 0 or layer == DRY then
@@ -377,7 +415,18 @@ local function hangUp(m)
             end
         end
     end
-    return count * 2
+    return max(1, count * 2)
+end
+
+-- What each layer of a mark over the grass shows now, given to act(frame, strength). False if nothing is left of it.
+function Floor.layers(m, act)
+    local state, all = lookAt(m)
+    if not state then return state end
+    for layer = 1, 4 do
+        local frame, alpha = shown(state, layer, all)
+        if alpha > 0 then act(m, frame, alpha) end
+    end
+    return true
 end
 
 local function markDirty(cell)
@@ -470,6 +519,33 @@ function Floor.add(m)
     queue[last] = m
 end
 
+-- A mark that is still on its way: blood that flies. Its pieces are worked out before it lands, a few in a frame, and are hung up when it does.
+local coming = {}
+local PLANS = 4
+
+function Floor.await(m)
+    if RB.now >= m.born then Floor.add(m) else coming[#coming + 1] = m end
+end
+
+local function landing()
+    local left, n, count = PLANS, 0, #coming
+    for i = 1, count do
+        local m = coming[i]
+        if not m.gone then
+            if left > 0 and not m.planned and (not RB.Effects.busy() or m.born - RB.now < 0.1) then
+                left = left - 1
+                local ok = pcall(plan, m)
+                if not ok then m.planned = nil end
+            end
+            if RB.now >= m.born then Floor.add(m) else
+                n = n + 1
+                coming[n] = m
+            end
+        end
+    end
+    for i = count, n + 1, -1 do coming[i] = nil end
+end
+
 -- Seconds until a mark looks different.
 local function nextChange(m)
     if RB.raining and m.tile.outside then return 5 end
@@ -498,7 +574,7 @@ local function tryHangUp(m)
 end
 
 local function hangQueue()
-    local budget = loading > 0 and PIECES * 10 or PIECES
+    local budget = loading > 0 and PIECES * 8 or PIECES
     if loading > 0 then loading = loading - 1 end
     local tries = 0
     while first <= last and budget > 0 and tries < 60 do
@@ -551,11 +627,13 @@ end
 
 function Floor.update()
     Floor.frame = Floor.frame + 1
+    if #coming > 0 then landing() end
     if first <= last then hangQueue() end
 end
 
--- True as long as a mark still has to be drawn the old way.
-function Floor.shows(m) return m.hung ~= nil and Floor.frame - m.hungAt > OVERLAP end
+-- True if a mark is a part of the floor. The game draws the picture of a chunk anew in the same frame in which something is hung up there, so
+-- it is never drawn twice or not at all.
+function Floor.shows(m) return m.hung ~= nil end
 
 ---------------------------------------------------------------- the map comes and goes
 
@@ -574,7 +652,8 @@ local function forget(c)
                 end
                 m.hung = nil
             end
-            if not m.gone and not m.isLive then Floor.add(m) end
+            m.planned = nil
+            if not m.gone and not m.isLive and RB.now >= m.born then Floor.add(m) end
         end
     end
 end
@@ -617,6 +696,7 @@ function Floor.rehang(c, cx, cy)
         for i = 1, #list do
             local m = list[i]
             local x, y = m.midX or m.x, m.midY or m.y
+            m.planned = nil
             if m.hung and not m.gone and x > cx * 8 - 2 and x < cx * 8 + 10 and y > cy * 8 - 2 and y < cy * 8 + 10 then
                 Floor.takeDown(m)
                 Floor.add(m)
@@ -634,7 +714,7 @@ function Floor.check(c)
             local list = pass == 1 and c.marks or c.pools
             for i = 1, #list do
                 local m = list[i]
-                if not m.hung and not m.gone and not m.isLive then Floor.add(m) end
+                if not m.hung and not m.gone and not m.isLive and RB.now >= m.born then Floor.add(m) end
             end
         end
     end
@@ -657,6 +737,6 @@ end
 function Floor.expectLoading() loading = 120 end
 
 function Floor.reset()
-    cells, queue, first, last, loading = {}, {}, 1, 0, 0
+    cells, queue, first, last, loading, coming = {}, {}, 1, 0, 0, {}
     Floor.count = 0
 end

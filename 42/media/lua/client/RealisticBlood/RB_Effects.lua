@@ -198,6 +198,9 @@ function Effects.update()
     end
 end
 
+-- True while marks of a hit are still being worked out.
+function Effects.busy() return #jobs > 0 end
+
 function Effects.reset() jobs, Effects.shown = {}, {} end
 
 ---------------------------------------------------------------- one hit

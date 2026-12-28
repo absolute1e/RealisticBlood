@@ -86,15 +86,18 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
     wx=(px+.5-W/2)/k+cx; wy=(py+.5-H/2)/k+cy; gx=(wx/64+wy/32)/2; gy=(wy/32-wx/64)/2; ox,oy=np.floor(gx),np.floor(gy)
     for l in L:
         if l[0]!='X': continue
-        u,v,w,h,tx_,ty_,tz_,sx,sy,r,g_,b,a,lr,lg,lb=map(float,l[2:]); PX=(tx_-ty_)*64-64+sx; PY=(tx_+ty_)*32-192-tz_*192+sy
+        u,v,w,h,tx_,ty_,tz_,sx,sy,r,g_,b,a,lr,lg,lb,*wh=map(float,l[2:]); PX=(tx_-ty_)*64-64+sx; PY=(tx_+ty_)*32-192-tz_*192+sy
         X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+w-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+h-cy)*k+H/2)+2)
         if X0>=X1 or Y0>=Y1: continue
         if l[1] not in TP: TP[l[1]]=np.asarray(tex(l[1])).astype(float)
         T=TP[l[1]]; qx=wx[Y0:Y1,X0:X1]-PX; qy=wy[Y0:Y1,X0:X1]-PY
-        ins=(qx>=0)&(qx<w)&(qy>=0)&(qy<h)&(ox[Y0:Y1,X0:X1]==tx_)&(oy[Y0:Y1,X0:X1]==ty_)
+        ins=(qx>=0)&(qx<w)&(qy>=0)&(qy<h)&((ox[Y0:Y1,X0:X1]==tx_)&(oy[Y0:Y1,X0:X1]==ty_) if not(wh and wh[0]) else (gx[Y0:Y1,X0:X1]<=tx_+1)&(gy[Y0:Y1,X0:X1]<=ty_+1))
         ui=np.clip(np.floor(qx+u).astype(int),0,2047); vi=np.clip(np.floor(qy+v).astype(int),0,2047); t=T[vi,ui]*ins[...,None]
         t=t*(Z[Y0:Y1,X0:X1]<=(gx+gy)[Y0:Y1,X0:X1]+.02)[...,None]
         A=t[...,3:]/255*a; rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r*lr,g_*lg,b*lb])*a
+    U={(int(float(l[1])),int(float(l[2]))) for l in L if l[0]=='U'}
+    if U:
+        m=np.isin(ox*100000+oy,[a*100000.+b for a,b in U]); tuft=np.random.RandomState(4).rand(160,160)[(wy/7).astype(int)%160,(wx/2).astype(int)%160]>.45; rgb[m&tuft]=(96,118,52)
     if actors:
         for l in L:
             if l[0]=='A': actor(l)
@@ -121,6 +124,7 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
             t=(T[vi,ui]*(1-fu)+T[vi,ui+1]*fu)*(1-fv)+(T[vi+1,ui]*(1-fu)+T[vi+1,ui+1]*fu)*fv
             A=t[...,3:]/255*a*ins[...,None]
             if depth: A=A*(d>=Z[Y0:Y1,X0:X1]-1e-6)[...,None]
+            if 'RB_floor' in l[1]: rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r,g_,b])*(A>0); continue
             rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+np.clip(t[...,:3]*np.array([r,g_,b]),0,255)*A
             continue
         if l[0]!='D': continue

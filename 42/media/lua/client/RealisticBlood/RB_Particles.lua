@@ -105,6 +105,14 @@ local MARKS = {
 }
 local lastShape = {}
 
+-- Gives a mark to the floor, or to the lists of what is drawn if the floor cannot take it.
+local function settle(m)
+    if not Floor.takes(m) then return Store.add(m) end
+    Store.add(m, true)
+    Floor.await(m)
+    return m
+end
+
 -- A mark lying at (x, y), pointing along (dx, dy). along: half its length; the size and direction are the nearest there are.
 local function lay(name, tile, x, y, along, dx, dy, height, born, shape)
     local def = MARKS[name]
@@ -120,8 +128,11 @@ local function lay(name, tile, x, y, along, dx, dy, height, born, shape)
     end
     local m = { kind = def.sheet, turned = name, size = size, shape = shape, dir = dir, look = def.first + shape, small = def.small == true, tile = tile, x = x, y = y,
         along = half, across = across, dx = dx, dy = dy, flip = 1, height = height, born = born }
+    -- It has its final look from the moment it lands: blood on the floor does not spread or change any more until it dries.
+    m.appear = 0
     RB.setTimes(m, m.small)
-    return Store.add(m)
+    if name == "seam" then return Store.add(m) end      -- runs along with the puddle
+    return settle(m)
 end
 
 -- Puts back a mark from a save.
@@ -134,7 +145,7 @@ function Drops.restore(name, m)
     m.size, m.along, m.across = Floor.size(name, m.along)
     m.dir, m.dx, m.dy = Floor.direction(name, m.dx, m.dy)
     if not m.height then m.x, m.y = Floor.toPixel(m.x, m.y) end
-    Store.add(m)
+    settle(m)
 end
 
 -- Where many small marks lie already a new one melts into one of them. Returns true if it did.

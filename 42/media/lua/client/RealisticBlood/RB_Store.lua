@@ -51,6 +51,7 @@ function Store.remove(m)
     if m.gone then return end
     m.gone = true
     if m.hung then RB.Floor.takeDown(m) end
+    if m.onGrass then m.chunk.onGrass = m.chunk.onGrass - 1 end
     local list = m.isPool and pools or marks
     list.n = list.n - 1
     if not m.isPool then countOnTile(m, -1) end
@@ -96,24 +97,27 @@ function Store.tidy(c)
     close(c.pools)
 end
 
--- m: x, y, tile. isPool, axis (marks on upright surfaces), small.
-function Store.add(m)
+-- m: x, y, tile. isPool, axis (marks on upright surfaces), small. still: it never changes from frame to frame, the floor takes it at once.
+function Store.add(m, still)
     local c = chunkAt(m.x, m.y, m.tile.z)
     if c.dead > 12 then Store.tidy(c) end
-    m.chunk, m.isLive, m.madeAt = c, true, RB.now
+    m.chunk, m.isLive, m.madeAt = c, not still, RB.now
     local own = m.isPool and c.pools or c.marks
     own[#own + 1] = m
     local list = m.isPool and pools or marks
     list.last = list.last + 1
     list[list.last] = m
     list.n = list.n + 1
-    live[#live + 1] = m
+    if not still then live[#live + 1] = m end
     if m.isPool then Store.madePools = Store.madePools + 1 else Store.made = Store.made + 1 end
     if not m.isPool then countOnTile(m, 1) end
     local limit = m.isPool and RB.MOST_POOLS or RB.MOST_MARKS
     if list.n > limit and list.n % 20 == 0 then trim(list, limit) end
     return m
 end
+
+-- Draws a mark for some frames until the lists of its chunk have it.
+function Store.wake(m) live[#live + 1] = m end
 
 -- A mark on the same tile and the same side of it that new blood can melt into.
 function Store.partner(tile, axis, x, y, z, small)
