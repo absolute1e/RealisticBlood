@@ -3,7 +3,7 @@ local R=RealisticBlood
 setTick(1/60)
 local quads,drips=0,0
 local real=Renderer.renderPoly
-Renderer.renderPoly=function(s,t,...) quads=quads+1 if string.find(t.path or "","trail") or string.find(t.path or "","RB_run") then drips=drips+1 end return real(s,t,...) end
+Renderer.renderPoly=function(s,t,...) quads=quads+1 if string.find(t.path or "","trail") or string.find(t.path or "","RB_tall") or string.find(t.path or "","RB_run") then drips=drips+1 end return real(s,t,...) end
 local function med(t) table.sort(t) local s=0 for i=1,#t do s=s+t[i] end return s/#t,t[math.floor(#t*.95)],t[#t] end
 local arms={{weapon("none",2,true,true),9},{weapon("none",1,true,false),1},{weapon("Blunt",1.5,false),1}}
 for _,c in ipairs({{"puddles 1",1},{"puddles 2",2}}) do

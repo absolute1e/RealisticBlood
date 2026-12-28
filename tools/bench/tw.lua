@@ -9,11 +9,16 @@ local Q={} local real=Renderer.renderPoly Renderer.renderPoly=function(s,t,x1,y1
 local function count(what) Q={} fire("RenderOpaqueObjectsInWorld",0,1,1,0) local n=0 for _,q in ipairs(Q) do if string.find(q[1],what) then n=n+1 end end return n end
 local function start(axis,z) clear() if z then World.upper=true end wall(axis,z) run(.2) Player.x=100.5 Player.y=100.5 Player.z=z or 0 end
 
--- 2. what is drawn last by the mod is exactly what then hangs on the wall, and it costs nothing any more
-for axis=1,2 do for _,short in ipairs({false}) do seed(3) start(axis) local m=nil while not m do R.Faces.splash(at(axis,100.4,.7),.5) fr(45) for _,q in ipairs(runs()) do if R.Faces.isShort(q)==short then m=q end end if not m then for _,q in ipairs(runs()) do R.Store.remove(q) end end end fr(3) local a=count("trail") local function flowing() for _,q in ipairs(runs()) do if q.run then return true end end return false end while flowing() do fire("OnTick") if flowing() then fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end
- local l,t,h=R.Faces.place(m) fr(4) local sq=getCell():getGridSquare(m.tile.x,m.tile.y,0) local o=sq:getWall(axis==2) local p=m.hung and m.hung[1].inst local q=p and p.spr.tex local px,py=q and (sq.x-sq.y)*64-64+q.ox,q and (sq.x+sq.y)*32-192+q.oy
- local U,V=R.Floor.trail(m.look,0) local WW=11 ok("part of the wall, side "..axis..(short and ", short" or ", long"),p and #o.at>=1 and count("trail")==0,"images on its way",a,"after",count("trail")) ok("at the same place",q and px==l and py==t and q.r[3]==WW and q.r[4]==h and q.r[2]==V,px,l,py,t,h) ok("its own side of a corner",p.spr:getProperties():has(axis==1 and "attachedW" or "attachedN")) 
- setTick(1) fr(700) ok("it dries on the wall",#m.hung==1 and m.hung[1].inst.spr.tex.r[1]==U+5*(WW+1),#o.at) setTick(1/60) end end
+-- 2. a long one is put together from the picture of test G without a joint, at the size it has there, and costs three images at most
+local n,joint,off,most,least,big,move,foot=0,0,0,0,9,0,0,0
+for axis=1,2 do for sd=1,6 do seed(sd) start(axis) for i=0,5 do R.Faces.splash(at(axis,95.5+i*2,.25+.1*i),.65) end local tops={}
+ for f=1,60*50 do fire("OnTick") if f%15==0 then for _,m in ipairs(runs("trail")) do if m.len>.02 then local p=R.Faces.pieces(m) most=math.max(most,#p) local cy=(m.x+m.y)*32-m.z*192
+   for i=1,#p do local h=p[i].y4-p[i].y1 local r=math.abs(p[i].v3-p[i].v1)*128 if i>1 and (math.abs(p[i].y1-p[i-1].y4)>1e-6 or p[i].v1~=p[i-1].v3) then joint=joint+1 end if r>2 and not m.run then least=math.min(least,h/r) big=math.max(big,h/r) end end
+   if math.abs(p[#p].y4-p[1].y1-m.len*192)>.01 then off=off+1 end
+   -- the upper part stands still once the turns are there
+   if #p==3 then local s=(p[1].y4-p[1].y1)/((p[1].v3-p[1].v1)*128) if tops[m] and math.abs(tops[m]-s)>1e-6 then move=move+1 end tops[m]=s end end end end end
+ for _,m in ipairs(runs("trail")) do n=n+1 local p=R.Faces.pieces(m) if p[#p].v3~=1 or math.abs(m.z-m.len)>1e-3 then foot=foot+1 end end end end
+ok("long ones: no joints, one to three pieces",n>15 and joint==0 and off==0 and most==3,n,"joints",joint,"length wrong",off,"most",most) ok("at the size the short ones have",least>.17 and big<.75,string.format("%.2f to %.2f pixels for a row",least,big)) ok("the upper part stands still while it grows",move==0,move) ok("each ends in its drop at the foot of the wall",foot==0,foot)
 
 -- a short one stays as it was in test G: one image, which does not change any more
 seed(4) start(2) for i=1,9 do R.Faces.splash(at(2,95.5+i,.6),.6) end fr(60*50) local n=0 for _,m in ipairs(runs("run")) do if not m.run and not m.hung then n=n+1 end end local v=0 R.Store.each(false,function(m) v=v+m.chunk.version end) local a=count("RB_run") fr(60) local w=0 R.Store.each(false,function(m) w=w+m.chunk.version end)

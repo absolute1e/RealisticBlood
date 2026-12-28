@@ -3,7 +3,7 @@ local R=RealisticBlood
 setTick(1/60)
 local by,on={},false
 local real=Renderer.renderPoly
-Renderer.renderPoly=function(s,t,...) if on and (string.find(t.path or "","RB_run") or string.find(t.path or "","RB_trail")) then RunsDrawn=(RunsDrawn or 0)+1 end if on then local n=string.match(t.path or "?","RB_(%a+)") or "?" by[n]=(by[n] or 0)+1 end return real(s,t,...) end
+Renderer.renderPoly=function(s,t,...) if on and (string.find(t.path or "","RB_run") or string.find(t.path or "","RB_trail") or string.find(t.path or "","RB_tall")) then RunsDrawn=(RunsDrawn or 0)+1 end if on then local n=string.match(t.path or "?","RB_(%a+)") or "?" by[n]=(by[n] or 0)+1 end return real(s,t,...) end
 local arms={{weapon("none",2,true,true),9},{weapon("none",1,true,false),1},{weapon("Blunt",1.5,false),1}}
 local cuts,spots,marks,fight,frames,most=0,0,0,0,0,0
 for sd=1,10 do

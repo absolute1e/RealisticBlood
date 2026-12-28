@@ -1,6 +1,6 @@
 -- Only the clouds of shotgun hits, at several moments, on four floors: cl_<version>_<floor>_<seed>_<moment>, measured by cl.py. CLTAG names the version.
 local R=RealisticBlood
-local TAG=R.Shapes.sheets.trail and (R.Shapes.sheets.strand and "E" or "new") or "G"
+local TAG=(R.Shapes.sheets.tall or R.Shapes.sheets.trail) and (R.Shapes.sheets.strand and "E" or "new") or "G"
 setTick(1/60)
 local W=weapon("none",2,true,true)
 local function frame() fire("OnTick") fire("RenderOpaqueObjectsInWorld",0,1,1,0) fire("OnPostRender") end

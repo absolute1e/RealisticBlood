@@ -1,7 +1,7 @@
 -- The short runs of test G and the present ones side by side: the same eight shapes, widths and lengths at the same places of a wall. sr_old, sr_new for sr.py.
 -- And a wall after ten shotgun shots at one place, 45 s later: ten_old, ten_new.
 local R=RealisticBlood
-local NEW=R.Shapes.sheets.trail~=nil
+local NEW=(R.Shapes.sheets.tall or R.Shapes.sheets.trail)~=nil
 local TAG=NEW and "new" or "old"
 local LEN,HALF={12,17,22,27,33,39,46,53,61,70,79,89,100},{0.0225,0.0262,0.03,0.0337}
 setTick(1/60)

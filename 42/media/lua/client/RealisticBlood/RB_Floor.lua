@@ -83,7 +83,6 @@ function Floor.shapes(kind) return TURNED[kind].shapes end
 
 Floor.count = 0        -- pieces that hang now, for the debug counter
 
-local TRAIL = 100      -- number of the sheet with the runs
 local sheets = {}
 local spare = {}       -- by sheet; for walls by sheet and side
 local cells = {}       -- "floor" and "wall" records by tile key
@@ -91,7 +90,7 @@ local cells = {}       -- "floor" and "wall" records by tile key
 local function sheetOf(n)
     local s = sheets[n]
     if not s then
-        s = getTexture("media/textures/RB/RB_" .. (n == TRAIL and "trail" or "floor_" .. n) .. ".png")
+        s = getTexture("media/textures/RB/RB_floor_" .. n .. ".png")
         sheets[n] = s
     end
     if s and s:isReady() then return s end
@@ -103,7 +102,6 @@ function Floor.sheet(n) return sheetOf(n) end
 
 function Floor.preload()
     for n = 0, RB.TURNED_SHEETS - 1 do sheetOf(n) end
-    sheetOf(TRAIL)
 end
 
 -- axis: nil for the floor, 1 for the west wall of a tile, 2 for its north wall.
@@ -136,25 +134,22 @@ end
 local READY = 60         -- of each sheet
 local warming = -1
 function Floor.warm()
-    if warming > RB.TURNED_SHEETS + 1 then return false end
-    -- the sheets of the floor, then the two sides of walls
-    local n, axis = max(0, warming), nil
-    if n >= RB.TURNED_SHEETS then n, axis = TRAIL, n - RB.TURNED_SHEETS + 1 end
+    if warming >= RB.TURNED_SHEETS then return false end
+    local n = max(0, warming)
     if warming < 0 then
         warming = 0
         return true
     end
     if not sheetOf(n) then return true end       -- still loading
-    local key = n + (axis or 0)
-    local list = spare[key] or {}
+    local list = spare[n] or {}
     local many = #list
     local new = {}
     -- what is there already must not be handed out again
-    spare[key] = nil
-    for i = 1, min(8, (axis and 20 or READY) - many) do new[i] = newPiece(n, axis) end
+    spare[n] = nil
+    for i = 1, min(8, READY - many) do new[i] = newPiece(n) end
     for i = 1, #new do list[#list + 1] = new[i] end
-    spare[key] = list
-    if #list >= (axis and 20 or READY) then warming = warming + 1 end
+    spare[n] = list
+    if #list >= READY then warming = warming + 1 end
     return true
 end
 
@@ -206,6 +201,7 @@ local function cellAt(x, y, z)
     return cell
 end
 
+-- What hangs on walls (everything here with an axis) is not used at present: the runs did, but they are too thin for it. It is for the large marks.
 -- The wall on the west side (axis 1) or north side (axis 2) of a tile. Doors, and walls with a window, are not only one object and may
 -- change: nil, their blood is drawn by the mod.
 local function wallAt(x, y, z, axis)
@@ -387,7 +383,6 @@ local MIN = 0.01
 
 -- True if a mark can become a part of the floor or of a wall. Blood on tables, stairs and in snow (the game draws snow over the floor) cannot.
 function Floor.takes(m)
-    if m.axis then return m.kind == "trail" and m.wall == true and not m.run and not m.noFloor end
     return m.turned ~= nil and not m.axis and not m.life and not m.height and not m.tile.stairs and not m.tile.snow and not m.noFloor
 end
 
@@ -435,32 +430,8 @@ local function shown(state, layer, all)
     return frame, alpha
 end
 
--- The same for a run that has come to its end: one piece, on one wall.
-local function planTrail(m)
-    if not m.tile.square or not sheetOf(TRAIL) then return nil end
-    local cell = wallAt(m.tile.x, m.tile.y, m.tile.z, m.axis)
-    if not cell then
-        m.noFloor = true
-        Store.changed(m.chunk)
-        m.version = m.chunk.version
-        return nil
-    end
-    local sheet = RB.Shapes.sheets.trail
-    local left, top, length = RB.Faces.place(m)
-    local u, v = Floor.trail(m.look, 0)
-    m.places = { { cell = cell, sheet = TRAIL, u = u, v = v, w = Floor.TRAIL_W, h = length, step = Floor.TRAIL_W + 1,
-        sx = left - ((cell.x - cell.y) * 64 - 64), sy = top - ((cell.x + cell.y) * 32 - cell.z * 192 - 192) } }
-    m.planned = true
-    return true
-end
-
--- Upper left corner of a trail in the sheet; those of the other frames stand to the right of it. It hangs from its upper end, where it is thickest.
-Floor.TRAIL_W, Floor.TRAIL_H = 11, 194
-function Floor.trail(look, frame) return (look * 6 + frame) * 12, 0 end
-
 -- Works out where the pieces of a mark go. Nil if the map or a sheet is not there yet.
 local function plan(m)
-    if m.axis then return planTrail(m) end
     local t = TURNED[m.turned]
     local ground = t.grounds == 2 and m.tile.mat.look ~= "smooth" and 1 or 0
     local index = (((ground * #t.sizes + m.size - 1) * t.shapes + m.shape) * t.dirs) + m.dir

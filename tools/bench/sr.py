@@ -7,7 +7,7 @@ if v!='join':
     comp4.render('shots/sr_%s.txt'%v,size=(930,420),scale=3,center=(98.6,96.1),actors=False).save('%s/sr3_%s.png'%(o,v))
     comp4.render('shots/ten_%s.txt'%v,size=(930,600),scale=4,center=(99.6,97.1),actors=False).save('%s/ten_%s.png'%(o,v))
     comp4.render('shots/cw_%s.txt'%v,size=(930,560),scale=1.7,center=(98.6,96.3),actors=False).save('%s/cw_wall_%s.png'%(o,v))
-    comp4.render('shots/cw_%s.txt'%v,size=(930,600),scale=4,center=(98.4,96.9),actors=False).save('%s/near_%s.png'%(o,v))
+    comp4.render('shots/cw_%s.txt'%v,size=(930,600),scale=4,center=(98.4,97.0),actors=False).save('%s/near_%s.png'%(o,v))
 else:
     a,b=[np.asarray(Image.open('%s/sr1_%s.png'%(o,n))).astype(float) for n in ('old','new')]; d=np.abs(a-b).mean(2); bg=np.median(a.reshape(-1,3),0); on=(np.abs(a-b)>0).any(2)
     ink=[np.clip((x.max()-x.mean(2))/x.max(),0,1) for x in (a,b)]

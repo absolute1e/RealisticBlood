@@ -1,5 +1,5 @@
 -- Blood on upright surfaces: walls, doors, windows, fences, furniture, tree trunks. What hits them leaves an
--- uneven splash; drops gather in it and creep down. Most dry up half way, some come to the floor. The thin trail becomes a part of the wall.
+-- uneven splash; drops gather in it and creep down. Most dry up half way, some come to the floor. They are the runs of test G.
 -- h is always the end of a flight (RB_Path) with what = "face".
 require "RealisticBlood/RB_Pools"
 
@@ -11,17 +11,18 @@ RB.Faces = Faces
 local min, max, floor, abs, sqrt = math.min, math.max, math.floor, math.abs, math.sqrt
 local PI = math.pi
 
-local MOST_RUNNING = 30      -- at the same time: a long one takes two images until it is down
+local MOST_RUNNING = 30      -- at the same time
 
--- Two kinds of runs. "trail": long, comes to the foot of the wall and becomes a part of it (RB_trail.png, tools/trail.py), WIDTH is about half the thickness of each of
--- its looks in pixels of the map (a floor level is 192 high). "run": short, the run of test G, drawn as it was there with the same picture (RB_run.png). It is only a pixel
--- wide; as a part of the wall, which the game keeps in whole pixels, it would lose its shape.
-local WIDTH, LONG = { 0.74, 1.28, 0.9, 1.6, 0.8, 1.05, 1.42, 0.85, 1.15, 0.76, 1.5, 0.98 }, 12
+-- Two kinds of runs, both with the picture of test G (RB_run.png), drawn by the mod: they are only a pixel wide, and as a part of the wall, which the game keeps in whole
+-- pixels, they would lose their shape. "run": short, as it was there. "trail": long, comes to the foot of the wall, put together from up to three pieces: see tall.
+local LOOKS = 8
+local GOAL, ON = 0.03, 0.06  -- the field across of a long one: it ends on this floor, or goes on at the next one down
+local tall                   -- function
 local FURTHEST = 0.55        -- floor levels, for a short one
 local function isShort(m) return m.kind == "run" end
 Faces.isShort = isShort
--- the blood fills some 0.4 of the picture of a short one
-local function thickOf(m) return isShort(m) and m.along * 64 * 0.4 or WIDTH[m.look + 1] end
+-- the blood fills some 0.4 of the picture
+local function thickOf(m) return m.along * 64 * 0.4 end
 
 local running = 0
 Faces.running = function() return running end
@@ -147,7 +148,7 @@ end
 -- Gives a new run a look that none of its neighbours has. Nil if one of them is much the same: as thick, or as long.
 local function pickLook(m, sx)
     local short = isShort(m)
-    local count = short and Shapes.sheets.run.count or LONG
+    local count = LOOKS
     local k = ZombRand(count)
     for _ = 1, count do
         m.look = k
@@ -158,12 +159,12 @@ local function pickLook(m, sx)
                 local d = abs(across(o) - sx)
                 if d < 60 and o.look == k then same = true end
                 if d < 26 then
-                    if short and abs((o.z - o.bottom) - (m.z - m.bottom)) * 192 < 5 or abs(thickOf(o) - thickOf(m)) < (short and 0.03 or 0.06) then same = true end
+                    if short and abs((o.z - o.bottom) - (m.z - m.bottom)) * 192 < 5 or abs(thickOf(o) - thickOf(m)) < 0.03 then same = true end
                 end
             end
         end
         if not same then return k end
-        k = (k + (short and 3 or 7)) % count
+        k = (k + 3) % count
     end
     return nil
 end
@@ -233,7 +234,7 @@ local function build(m)
         local c = m.cuts[i]
         local r = c.run
         if not r.gone and (not r.run or r.len * 192 >= c.at - 0.01) then
-            local sx, top, half = isShort(r) and across(r) or floor(across(r) + 0.5) + 0.5, height(r, r.z), max(0.7, thickOf(r) * 0.8)
+            local sx, top, half = across(r), height(r, r.z), max(0.7, thickOf(r) * 0.8)
             pieces = Shapes.without(pieces, sx - half, sx + half, top, top + lengthOf(r))
         end
     end
@@ -271,7 +272,7 @@ local function addRun(h, volume, delay, place, born, long, own)
     for try = 1, 26 do
         if try == 8 then long = false end
         local du, dz = place(try)
-        local m = newMark(h, "trail", 0, 0.03, 0.03, false, du, dz, 0, born)
+        local m = newMark(h, "trail", 0, RB.rnd(0.022, 0.034), GOAL, false, du, dz, 0, born)
         local ok = true
         if m.wall then
             -- it may have come to the next tile, where the wall can have a window, or around a corner
@@ -305,6 +306,7 @@ local function addRun(h, volume, delay, place, born, long, own)
                 -- only a long one goes through a drop, and only if there is no other way
                 if look and not comb(sx, top, length) and (long and try == 7 or not overDrop(sx, top, length, own)) then
                     m.look, m.own = look, own
+                    if long and m.final < m.bottom - 0.01 then m.across = ON end
                     startRun(m, volume, delay)
                     return m
                 end
@@ -355,8 +357,10 @@ end
 
 -- A mark from a save. Runs of older versions that were still on their way go on as new ones.
 function Faces.restore(m)
+    if m.kind == "trail" then m.look = m.look % LOOKS end
     if m.run then
-        if m.kind == "run" and m.across > 0 then m.kind, m.look = "trail", m.look % LONG end
+        if m.kind == "run" and m.across > 0 then m.kind, m.across = "trail", GOAL end
+        m.look = m.look % LOOKS
         if m.wall and m.z - m.bottom < 0.02 then m.run = false end
     end
     if m.kind == "run" and not m.run then m.bottom = m.z - m.len end
@@ -436,8 +440,48 @@ end
 
 ---------------------------------------------------------------- drawing
 
+-- A long run is put together from the same picture as the short ones, at the size it has there: down through it, back up through its middle as in a mirror, and down again
+-- to its end. Where it turns both sides are the same row of the picture, so there is no joint to be seen. While it grows the upper part stays where it is, the turns move apart
+-- and the end with its drop goes ahead. Rows of the picture: 0 to 128, the turns stay between FIRST and FINAL.
+local FIRST, FINAL = 9, 119
+local function part(m) local v = m.seed * 0.377 return v - floor(v) end
+function tall(m)
+    if m.pieces and m.drawnLen == m.len and m.drawnOn == m.onWindow then return m.pieces end
+    -- one that comes from the floor above begins in the middle of the picture, and one that goes on below ends there
+    local r0, r1 = m.top and abs(m.top - m.z) < 0.002 and 64 or 0, m.across > GOAL + 0.01 and 64 or 128
+    if r1 == r0 then r1 = 65 end
+    local rows, whole, now = r1 - r0, (m.z - m.bottom) * 192, m.len * 192
+    local plain = whole <= 80 and rows == 128 and whole or max((50 + 25 * part(m)) * rows / 128, whole * rows / (rows + 2 * (FINAL - FIRST)))
+    local scale = min(now, plain) / rows                  -- pixels of the map for a row
+    local more = now > plain and (now / scale - rows) / 2 or 0
+    local middle = (r0 + r1) / 2
+    local share = (FINAL - middle) / (FINAL - FIRST)
+    local low, high = middle + more * share, middle - more * (1 - share)       -- it turns up at low, and down again at high
+    m.drawnLen, m.drawnOn = m.len, m.onWindow
+    local list = {}
+    local w, above = m.along, m.onWindow and 0.2 or 0.1
+    local ax, ay, bx, by = m.x, m.y - w, m.x, m.y + w
+    if m.axis == 2 then ax, ay, bx, by = m.x - w, m.y, m.x + w, m.y end
+    local x1, y1, x2, y2 = (ax - ay) * 64, (ax + ay) * 32 - m.z * 192, (bx - by) * 64, (bx + by) * 32 - m.z * 192
+    local at = 0
+    local function add(from, to)
+        local down = at + abs(to - from) * scale
+        list[#list + 1] = { tile = m.tile, x = m.x + above, y = m.y + above, z = m.z, late = m.onWindow, x1 = x1, y1 = y1 + at, x2 = x2, y2 = y2 + at, x3 = x2, y3 = y2 + down, x4 = x1, y4 = y1 + down,
+            u1 = 0, v1 = from / 128, u2 = 1, v2 = from / 128, u3 = 1, v3 = to / 128, u4 = 0, v4 = to / 128 }
+        at = down
+    end
+    if more <= 0 then add(r0, r1) else
+        add(r0, low)
+        add(low, high)
+        add(high, r1)
+    end
+    m.pieces = list
+    return list
+end
+
 -- The images of a mark.
 function Faces.pieces(m)
+    if m.kind == "trail" then return tall(m) end
     if m.kind ~= "run" then
         if not m.pieces then m.pieces = build(m) end
         return m.pieces
@@ -460,13 +504,6 @@ function Faces.pieces(m)
     return m.pieces
 end
 
--- The pictures of a long run lie on whole pixels of the map, one to one, as they will when it is a part of the wall: left end, upper end and
--- length of the trail.
-function Faces.place(m)
-    local top = floor((m.x + m.y) * 32 - m.z * 192 + 0.5)
-    return floor((m.x - m.y) * 64 + 0.5) - 5, top, max(1, floor((m.x + m.y) * 32 - m.bottom * 192 + 0.5) - top)
-end
-
 ---------------------------------------------------------------- runs
 
 -- It has come to its end: at the foot of the wall it leaves a drop, from the frame of a window or an open edge it falls.
@@ -483,11 +520,13 @@ local function finish(m)
         local top = height(m, m.bottom)
         if bottom and running < MOST_RUNNING + 8 and freeBelow(across(m), top, height(m, bottom) - top, 3.3, 1, m) >= height(m, bottom) - top then
             local n = {}
-            for _, k in ipairs({ "axis", "x", "y", "from", "to", "wall", "rough", "along", "across", "angle", "flip", "alpha", "drip" }) do n[k] = m[k] end
+            for _, k in ipairs({ "axis", "x", "y", "from", "to", "wall", "rough", "along", "angle", "flip", "alpha", "drip" }) do n[k] = m[k] end
             n.kind, n.look, n.tile, n.z, n.bottom, n.top, n.hang, n.small, n.born = "trail", m.look, below, m.bottom, bottom, m.bottom, hang, false, RB.now
             RB.setTimes(n, false)
             n.final = m.final ~= m.bottom and m.final or nil
+            n.across = n.final and n.final < bottom - 0.01 and ON or GOAL
             startRun(n, m.volume, 0)
+            n.seed = m.seed
             return
         end
         m.drip = true

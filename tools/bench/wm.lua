@@ -9,7 +9,7 @@ for i=1,180 do frame() most=math.max(most,Splits-last) last=Splits end
 local n,miss=0,"" for name,s in pairs(R.Shapes.sheets) do n=n+1 if not Shown[s.file] then miss=miss.." "..name end end
 for k=0,R.TURNED_SHEETS-1 do n=n+1 if not Shown["media/textures/RB/RB_floor_"..k..".png"] then miss=miss.." floor"..k end end
 ok("every picture was shown before the first shot",miss=="",n,miss)
-ok("pieces are made a few at a time",most<=8 and Splits>400,Splits,"at most in a frame",most)
+ok("pieces are made a few at a time",most<=8 and Splits>=480,Splits,"at most in a frame",most)
 local before=Splits
 Player.x=100.5 Player.y=102.5 local z=newChr("IsoZombie",100.5,99.6,0) z.pose="stands" z.reaction="ShotHeadFwd" table.insert(Actors,z)
 for i=1,9 do fire("OnWeaponHitCharacter",Player,z,weapon("none",2,true,true),1) end
