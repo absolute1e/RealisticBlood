@@ -14,7 +14,7 @@ if [[ ! -f out/Host.class ]]; then
   mkdir -p out
   javac -nowarn -d out $(find java -name '*.java') Host.java
 fi
-ALL=(er er2 w1 o1 k1 k2 a1 q1 pile d2 rain2 oldr v1 b1 p3 wl g2 v10 sv ms fs tr tw tx tm rm pz wn wm)
+ALL=(er er2 w1 o1 k1 k2 a1 q1 pile d2 rain2 oldr v1 b1 p3 wl g2 v10 sv ms fs tr tw tx tm rm pz wn wm rn)
 tests=("$@"); (( $# )) || tests=("${ALL[@]}")
 i=0
 for t in "${tests[@]}"; do

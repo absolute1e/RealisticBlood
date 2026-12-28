@@ -48,25 +48,45 @@ local function endOf(tile, axis, u, z)
 end
 
 local function startRun(m, volume, delay)
-    m.volume, m.len, m.run, m.wait0, m.wait1, m.seed, m.appear, m.way = volume, 0, true, delay, delay, RB.rnd(0, 100), 0.01, 0
+    m.volume, m.len, m.run, m.wait0, m.wait1, m.seed, m.appear, m.way, m.begun = volume, 0, true, delay, delay, RB.rnd(0, 100), 0.01, 0, RB.now
     running = running + 1
     return Store.add(m)
 end
 
--- Two runs side by side would flow into one: true if there is one already within a few pixels of this place.
-local BESIDE = 0.1
-local function crowded(tile, axis, x, y)
+-- One splash feeds one run, sometimes two, seldom three, and they are never spaced like the teeth of a comb. True if there is no place for another one here.
+-- Runs of earlier shots do not count, but nothing flows right beside them. drop: a single drop that hit the wall there.
+local SPLASH, DROP, RECENT = 0.75, 0.35, 6      -- tiles to each side, for a drop fewer: one beside the splash runs by itself; seconds
+local places = {}
+local function crowded(tile, axis, x, y, drop)
     local c = Store.chunk(floor(tile.x / 8), floor(tile.y / 8), tile.z)
     if not c then return false end
+    local n, here, apart = 0, axis == 1 and y or x, RB.rnd(0.1, 0.32)
     for i = 1, #c.marks do
         local m = c.marks[i]
-        if m.kind == "trail" and not m.gone and m.tile == tile and m.axis == axis and abs(axis == 1 and m.y - y or m.x - x) < BESIDE then return true end
+        if m.kind == "trail" and not m.gone and m.axis == axis and abs(axis == 1 and m.x - x or m.y - y) < 0.1 then
+            local there = axis == 1 and m.y or m.x
+            local d = abs(there - here)
+            if d < 0.09 then return true end
+            if m.begun and RB.now - m.begun < RECENT and d < (drop and DROP or SPLASH) then
+                n = n + 1
+                places[n] = there
+                if d < apart then return true end
+            end
+        end
+    end
+    if n >= 3 or drop and n > 0 and not RB.chance(0.3) then return n > 0 end
+    if n == 2 then
+        -- the two gaps between three runs have to differ
+        local low, high = min(places[1], places[2]), max(places[1], places[2])
+        local one, two = high - low, here < low and low - here or here > high and here - high or here - low
+        if here > low and here < high then one = high - here end
+        if max(one, two) < 1.7 * min(one, two) then return true end
     end
     return false
 end
 
 -- A run below a point of a face. volume: size of the drop it leaves at the foot. delay: how long the drop gathers.
-local function addRun(h, volume, delay, du, dz, born)
+local function addRun(h, volume, delay, du, dz, born, drop)
     if running >= MOST_RUNNING then return end
     local m = newMark(h, "trail", Shapes.pick(Shapes.sheets.trail), 0.03, 0.03, false, du, dz, 0, born)
     if m.wall then
@@ -81,7 +101,7 @@ local function addRun(h, volume, delay, du, dz, born)
         if m.from then m[field] = max(m.from + 0.04, m[field]) end
         if m.to then m[field] = min(m.to - 0.04, m[field]) end
     end
-    if m.z - m.bottom < 0.02 or crowded(m.tile, m.axis, m.x, m.y) then return end
+    if m.z - m.bottom < 0.02 or crowded(m.tile, m.axis, m.x, m.y, drop) then return end
     startRun(m, volume, delay)
     return true
 end
@@ -106,7 +126,7 @@ function Faces.drop(h, size, volume, angle)
     local look = Shapes.pick(Shapes.sheets.spot, angle and Shapes.STREAKS or Shapes.DROPS)
     Store.add(newMark(h, "spot", look, size * (angle and 0.17 or 0.13), size * 0.13, true, 0, 0, angle))
     -- A drop with a tail runs down, of the round ones only some do. Each gathers for a time of its own before it goes.
-    if volume >= 0.03 and (angle or RB.chance(0.35)) then addRun(h, volume * 0.6, RB.rnd(0.3, 3.5), 0, 0) end
+    if volume >= 0.03 and (angle or RB.chance(0.35)) then addRun(h, volume * 0.6, RB.rnd(0.3, 3.5), 0, 0, nil, true) end
 end
 
 -- Large marks on one face are limited too: the oldest gives way.
@@ -128,10 +148,10 @@ end
 function Faces.splash(h, size, born)
     makePlace(h)
     Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.85, 1.1), false, 0, 0, nil, born))
-    local runs = RB.chance(0.75) and 1 + ZombRand(size > 0.4 and 2 or 1) or 0
+    local runs = 1 + (RB.chance(0.4) and 1 or 0) + (size > 0.4 and RB.chance(0.15) and 1 or 0)
     for _ = 1, runs do
-        for _ = 1, 3 do
-            if addRun(h, RB.rnd(0.03, 0.1) * min(1.4, size * 2.5), RB.rnd(0.6, 5), RB.bell() * size * 0.35, -RB.rnd(0, size * 0.06), born) then break end
+        for _ = 1, 8 do
+            if addRun(h, RB.rnd(0.03, 0.1) * min(1.4, size * 2.5), RB.rnd(0.6, 5), RB.bell() * size * 0.75, -RB.rnd(0, size * 0.1), born) then break end
         end
     end
 end
@@ -148,7 +168,7 @@ function Faces.close(h, size, low, born)
     Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.8, 1), false, 0, 0, nil, born))
     Store.add(newMark(h, "spot", Shapes.pick(Shapes.sheets.spot, Shapes.DROPS), RB.rnd(0.12, 0.19), RB.rnd(0.10, 0.16), false,
         RB.bell() * size * 0.4, RB.bell() * size * 0.12, nil, born + RB.rnd(0, 0.04)))
-    if RB.chance(0.7) then addRun(h, RB.rnd(0.04, 0.09), RB.rnd(0.8, 3), RB.bell() * size * 0.2, 0, born) end
+    addRun(h, RB.rnd(0.04, 0.09), RB.rnd(0.8, 3), RB.bell() * size * 0.2, 0, born)
     if not low then return end
     local down = h.z - h.bottom
     for i = 1, 2 do Faces.speck(h, size * RB.rnd(1.1, 1.4), RB.bell() * 0.12, -down * 0.38 * i, -PI / 2 + RB.bell() * 0.5, born + RB.rnd(0.01, 0.05) * i) end
@@ -214,7 +234,7 @@ local function finish(m)
     else RB.Drops.mark(x, y, floor(m.bottom + 0.01), 0.6 + min(0.35, m.volume * 3)) end
 end
 
--- It starts fast and gets slower on its way. Each has its own time: half a wall takes 8 to 22 seconds.
+-- It starts fast and gets slower on its way. Each has its own time: half a wall takes 6 to 26 seconds.
 local function lengthAt(way) return way * (1.75 - 0.75 * way) end
 
 local function flow(m, dt)
@@ -224,7 +244,7 @@ local function flow(m, dt)
     end
     local whole = m.z - m.bottom
     local own = m.seed * 0.618
-    local seconds = (8 + 14 * (own - floor(own))) * (0.5 + whole) * (m.rough and 1.25 or 1)
+    local seconds = (6 + 20 * (own - floor(own))) * (0.5 + whole) * (m.rough and 1.25 or 1)
     -- never quite even, but it does not stop
     m.way = min(1, m.way + dt / seconds * (0.65 + 0.7 * RB.noise(RB.now * 0.9 + m.seed, m.seed)))
     m.len = whole * lengthAt(m.way)

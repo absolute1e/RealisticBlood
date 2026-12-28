@@ -10,7 +10,7 @@ local function count(what) Q={} fire("RenderOpaqueObjectsInWorld",0,1,1,0) local
 local function start(axis,z) clear() if z then World.upper=true end wall(axis,z) run(.2) Player.x=100.5 Player.y=100.5 Player.z=z or 0 end
 
 -- 2. what is drawn last by the mod is exactly what then hangs on the wall, and it costs nothing any more
-for axis=1,2 do seed(3) start(axis) R.Faces.splash(at(axis,100.4,.7),.5) while #runs()==0 do R.Faces.splash(at(axis,100.4,.7),.5) end local m=runs()[1] fr(3) local a=count("trail") while m.run do fire("OnTick") if m.run then fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end
+for axis=1,2 do seed(3) start(axis) R.Faces.splash(at(axis,100.4,.7),.5) while #runs()==0 do R.Faces.splash(at(axis,100.4,.7),.5) end local m=runs()[1] fr(3) local a=count("trail") local function flowing() for _,q in ipairs(runs()) do if q.run then return true end end return false end while flowing() do fire("OnTick") if flowing() then fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end
  local l,t,h=R.Faces.place(m) fr(4) local sq=getCell():getGridSquare(m.tile.x,m.tile.y,0) local o=sq:getWall(axis==2) local p=m.hung and m.hung[1].inst local q=p and p.spr.tex local px,py=q and (sq.x-sq.y)*64-64+q.ox,q and (sq.x+sq.y)*32-192+q.oy
  ok("part of the wall, side "..axis,p and #o.at>=1 and count("trail")==0,"images on its way",a,"after",count("trail")) ok("at the same place",q and px==l and py==t and q.r[3]==11 and q.r[4]==h and q.r[2]==0,px,l,py,t,h) ok("its own side of a corner",p.spr:getProperties():has(axis==1 and "attachedW" or "attachedN")) 
  setTick(1) fr(700) ok("it dries on the wall",#m.hung==1 and m.hung[1].inst.spr.tex.r[1]==m.look*72+60,#o.at) setTick(1/60) end
