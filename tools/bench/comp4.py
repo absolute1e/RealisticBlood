@@ -1,0 +1,133 @@
+# compositor with a depth buffer, depth = x + y + 2z (bigger = nearer), as in the game
+import sys,os,re,math,numpy as np
+MOD=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','42')
+from PIL import Image,ImageDraw
+SS=2
+NOFLOOR=0
+TEX={}
+TP={}
+def tex(p):
+    if p not in TEX: TEX[p]=Image.open(os.path.join(MOD,p)).convert('RGBA')
+    return TEX[p]
+COL=dict(Ceramic=(176,172,162),Wood=(133,97,62),Concrete=(118,116,110),Grass=(72,92,44),Carpet=(96,104,128),Sand=(178,158,112),Dirt=(104,82,56),Snow=(222,228,236),Gravel=(120,114,104),Metal=(130,134,140))
+def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
+    L=[l.split() for l in open(path)]
+    if center is None:
+        a=[l for l in L if l[0]=='A']; center=(float(a[-1][2]),float(a[-1][3])) if a else (100,100.5)
+    W,H=size[0]*SS,size[1]*SS; cx=(center[0]-center[1])*64; cy=(center[0]+center[1])*32; k=SS*scale
+    px,py=np.meshgrid(np.arange(W),np.arange(H)); X=(px+.5-W/2)/k+cx; Y=(py+.5-H/2)/k+cy
+    rgb=np.zeros((H,W,3)); Z=np.full((H,W),-1e9)
+    def plane(mask,z,col):
+        m=mask&(z>=Z-1e-6); Z[m]=z[m]; rgb[m]=col if not isinstance(col,np.ndarray) else col[m]
+    # floor
+    fx=(Y/32+X/64)/2; fy=(Y/32-X/64)/2; ix=np.floor(fx).astype(int); iy=np.floor(fy).astype(int)
+    default=[l[1] for l in L if l[0]=='F'][0]; mats={tuple(map(int,l[1].split(',')))[:2]:l[2] for l in L if l[0]=='M'}
+    col=np.zeros((H,W,3)); col[:]=COL[default]
+    for (a,b),m in mats.items(): col[(ix==a)&(iy==b)]=COL[m]
+    rng=np.random.RandomState(1); g=rng.randint(-9,10,(256,256))
+    col+=g[(fx*24).astype(int)%256,(fy*24).astype(int)%256][...,None]
+    if default in('Ceramic','Concrete','Wood'):
+        q=(.25 if default=='Ceramic' else .125 if default=='Wood' else 1)
+        e=(np.mod(fy,q)<.012)| ((np.mod(fx,q)<.012) if default!='Wood' else False); col[e]*=.84
+    plane(np.ones((H,W),bool),fx+fy,col)
+    def wall(ax,x,y,h0,h1,c,hatch=None):
+        # ax W: plane x=const from y..y+1 ; N: plane y=const from x..x+1
+        if ax=='W': u=x-X/64; z=((x+u)*32-Y)/192; m=(u>=y)&(u<=y+1); d=x+u+2*z; f=u-y
+        else: u=y+X/64; z=((y+u)*32-Y)/192; m=(u>=x)&(u<=x+1); d=y+u+2*z; f=u-x
+        m&=(z>=h0)&(z<=h1)
+        if hatch: m&=hatch(f,z)
+        plane(m,d,c)
+    meshf=lambda f,z:(np.mod(f*10+z*24,1)<.12)|(np.mod(f*10-z*24,1)<.12)|(f<.04)|(z>.77)
+    wiref=lambda f,z:(f<.06)|(np.abs(np.mod(z,.11)-.05)<.008)
+    for l in L:
+        if l[0]=='W': m=re.match(r'([WN])(\d+),(\d+)',l[1]); wall(m[1],int(m[2]),int(m[3]),0,1.0,(196,190,172) if m[1]=='N' else (176,170,152))
+        elif l[0]=='K':
+            m=re.match(r'([WN])(\d+),(\d+)',l[1]); a=(m[1],int(m[2]),int(m[3])); K=l[2]
+            if K=='mesh': wall(*a,0,.8,(150,155,160),meshf)
+            elif K=='wire': wall(*a,0,.33,(120,100,75),wiref)
+            elif K=='wood': wall(*a,0,.8,(140,104,66))
+            elif K=='low': wall(*a,0,.33,(140,104,66))
+            elif K=='frame': wall(*a,0,.97,(196,190,172),lambda f,z:~((f>.18)&(f<.82)&(z>.3)&(z<.8)))
+        elif l[0]=='Q':
+            x0,y0,x1,y1=map(int,l[1].split(',')); s=(Y+192)/32; rx=(s+X/64)/2; ry=(s-X/64)/2; plane((rx>=x0)&(rx<x1)&(ry>=y0)&(ry<y1),s+2,(96,58,48))
+        elif l[0]=='T':
+            x,y,_=map(int,l[1].split(',')); h=float(l[2])/96; wall('W',x+1,y,0,h,(80,54,32)); wall('N',x,y+1,0,h,(96,66,40)); s=(Y+192*h)/32; rx=(s+X/64)/2; ry=(s-X/64)/2; plane((rx>=x)&(rx<x+1)&(ry>=y)&(ry<y+1),s+2*h,(140,100,62))
+    def P(x,y,z=0): return (((x-y)*64-cx)*k+W/2,((x+y)*32-z*192-cy)*k+H/2)
+    def shape(f,c,d):
+        im=Image.new('L',(W,H)); f(ImageDraw.Draw(im)); plane(np.asarray(im)>0,d,c)
+    Hs=np.linspace(0,.13,40)
+    def body(x,y,ang,front,again=False):
+        s=1 if front else -1; ca,sa=math.cos(ang),math.sin(ang)
+        f=lambda t,o,h:np.array([x+s*t*ca-o*sa,y+s*t*sa+o*ca,h])
+        parts=[(f(-.8,.09,.06),f(-.1,.07,.09),.06,(52,54,66)),(f(-.8,-.12,.06),f(-.1,-.07,.09),.06,(52,54,66)),(f(-.1,0,.11),f(.42,0,.12),.12,(86,92,70)),(f(.35,.2,.06),f(0,.33,.04),.04,(150,140,115)),(f(.35,-.2,.06),f(.05,-.36,.04),.04,(150,140,115)),(f(.62,0,.1),f(.63,0,.1),.1,(150,140,115))]
+        sx,sy=P(x,y); R=int(110*k); X0,X1,Y0,Y1=max(0,int(sx-R)),min(W,int(sx+R)),max(0,int(sy-R)),min(H,int(sy+R))
+        if X0>=X1 or Y0>=Y1: return
+        x_=X[Y0:Y1,X0:X1]; y_=Y[Y0:Y1,X0:X1]; best=np.full(x_.shape,-1e9); c=np.zeros(x_.shape+(3,))
+        for h in Hs:
+            su=(y_+192*h)/32; gx=(su+x_/64)/2; gy=(su-x_/64)/2; pt=np.stack([gx,gy,np.full(gx.shape,h*2.449)],-1)
+            for A_,B_,r_,cc in parts:
+                ab=B_-A_; t=np.clip(((pt-A_)@ab)/(ab@ab),0,1); q=((pt-A_-t[...,None]*ab)**2).sum(-1)<=r_*r_
+                best[q]=(x+y+1.496*(su-x-y)+2.99*h+.03)[q]; c[q]=np.array(cc)*(.75+2.2*h)
+        z=Z[Y0:Y1,X0:X1]; m=(best>-1e8)&(best>=z-1e-6 if not NOFLOOR or again else best>=z-NOFLOOR)
+        z[m]=np.maximum(z,best)[m] if False else best[m]; rgb[Y0:Y1,X0:X1][m]=c[m]
+    def actor(a):
+        cls,x,y,z,ang,lying,front=a[1],*map(float,a[2:]); shirt=(70,78,92) if cls=='IsoPlayer' else (86,92,70); skin=(205,160,130) if cls=='IsoPlayer' else (150,140,115)
+        if lying and cls=='body': body(x,y,ang,front)
+        elif lying:
+            s=1 if front else -1; f=lambda t,o:P(x+s*t*math.cos(ang)-o*math.sin(ang),y+s*t*math.sin(ang)+o*math.cos(ang),0.04)
+            d=(Y+192*.05)/32+2*.05
+            ln=lambda A,B,w,c:shape(lambda q:q.line([A,B],fill=255,width=int(w*k)),c,d)
+            ln(f(-.8,.09),f(-.1,.07),13,(52,54,66)); ln(f(-.8,-.12),f(-.1,-.07),13,(52,54,66)); ln(f(-.1,0),f(.42,0),24,shirt); ln(f(.35,.2),f(0,.33),7,skin); ln(f(.35,-.2),f(.05,-.36),7,skin)
+            h=f(.62,0); r=9*k; shape(lambda q:q.ellipse([h[0]-r,h[1]-r*.8,h[0]+r,h[1]+r*.8],fill=255),skin,d)
+        else:
+            zz=((x+y)*32-Y)/192; d=x+y+2*zz+.1
+            b=P(x,y); a0=P(x,y,.33); t=P(x,y,.58); h=P(x,y,.67); r=8*k
+            shape(lambda q:q.line([b,a0],fill=255,width=int(15*k)),(52,54,66),d); shape(lambda q:q.line([a0,t],fill=255,width=int(20*k)),shirt,d); shape(lambda q:q.ellipse([h[0]-r,h[1]-r,h[0]+r,h[1]+r],fill=255),skin,d)
+    if actors:
+        for l in L:
+            if l[0]=='A': actor(l)
+    hidden=0; tot=0
+    for l in L:
+        if l[0]=='B': body(float(l[1]),float(l[2]),float(l[4]),float(l[5])==1,True)
+        if l[0]=='Y':
+            v=list(map(float,l[2:])); xs=[(q-cx)*k+W/2 for q in v[0:8:2]]; ys=[(q-cy)*k+H/2 for q in v[1:8:2]]; r,g_,b,a=v[8:12]; us=v[12:20:2]; vs=v[13:21:2]; d=v[20]
+            X0,X1=max(0,int(min(xs))-1),min(W,int(max(xs))+2); Y0,Y1=max(0,int(min(ys))-1),min(H,int(max(ys))+2)
+            if X0>=X1 or Y0>=Y1: continue
+            M=np.array([[xs[i],ys[i],1] for i in range(4)])
+            if abs(sum(xs[i]*ys[(i+1)%4]-xs[(i+1)%4]*ys[i] for i in range(4)))<1e-6: continue
+            cu=np.linalg.lstsq(M,np.array(us[:4]),rcond=None)[0]; cv=np.linalg.lstsq(M,np.array(vs[:4]),rcond=None)[0]; xx=px[Y0:Y1,X0:X1]+.5; yy=py[Y0:Y1,X0:X1]+.5
+            ins=np.ones(xx.shape,bool); ar=sum(xs[i]*ys[(i+1)%4]-xs[(i+1)%4]*ys[i] for i in range(4)); sg=1 if ar>0 else -1
+            for i in range(4):
+                j=(i+1)%4; ex,ey=xs[j]-xs[i],ys[j]-ys[i]
+                if abs(ex)+abs(ey)<1e-6: continue
+                c=sg*(ex*(yy-ys[i])-ey*(xx-xs[i])); ins&=(c>=0) if (ey*sg>0 or (ey==0 and ex*sg<0)) else (c>0)
+            if l[1] not in TP:
+                q=np.asarray(tex(l[1])).astype(float)
+                TP[l[1]]=q
+            T=TP[l[1]]; h_,w_=T.shape[:2]; uu=(cu[0]*xx+cu[1]*yy+cu[2])*w_-.5; vv=(cv[0]*xx+cv[1]*yy+cv[2])*h_-.5
+            ui=np.clip(np.floor(uu).astype(int),0,w_-2); vi=np.clip(np.floor(vv).astype(int),0,h_-2); fu=np.clip(uu-ui,0,1)[...,None]; fv=np.clip(vv-vi,0,1)[...,None]
+            t=(T[vi,ui]*(1-fu)+T[vi,ui+1]*fu)*(1-fv)+(T[vi+1,ui]*(1-fu)+T[vi+1,ui+1]*fu)*fv
+            A=t[...,3:]/255*a*ins[...,None]
+            if depth: A=A*(d>=Z[Y0:Y1,X0:X1]-1e-6)[...,None]
+            rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+np.clip(t[...,:3]*np.array([r,g_,b]),0,255)*A
+            continue
+        if l[0]!='D': continue
+        p,sx,sy,x,y,r,g_,b,a,d=l[1],*map(float,l[2:]); t=tex(p); x-=t.width*sx/2; y-=t.height*sy
+        w,h=max(1,round(t.width*sx*k)),max(1,round(t.height*sy*k)); t=np.asarray(t.resize((w,h),Image.BILINEAR)).astype(float)
+        x0=int(round((x-cx)*k+W/2)); y0=int(round((y-cy)*k+H/2)); X0,Y0=max(0,x0),max(0,y0); X1,Y1=min(W,x0+w),min(H,y0+h)
+        if X0>=X1 or Y0>=Y1: continue
+        t=t[Y0-y0:Y1-y0,X0-x0:X1-x0]; A=t[...,3:]/255*a
+        if depth:
+            v=(d>=Z[Y0:Y1,X0:X1]-1e-6)[...,None]; tot+=A.sum(); A=A*v; hidden+=A.sum()
+        rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+np.clip(t[...,:3]*np.array([r,g_,b]),0,255)*A
+    return Image.fromarray(rgb.clip(0,255).astype('uint8')).resize(size,Image.LANCZOS)
+if __name__=='__main__':
+    names=sys.argv[2:]; cols=min(3,len(names)); ims=[]
+    for n in names:
+        n,*o=n.split('@'); kw={}
+        if o and o[0]: kw['scale']=float(o[0])
+        if len(o)>1: kw['center']=tuple(map(float,o[1].split(',')))
+        im=render('shots/%s.txt'%n,**kw); ImageDraw.Draw(im).text((8,6),n,fill=(255,255,255)); ims.append(im)
+    r=(len(ims)+cols-1)//cols; sheet=Image.new('RGB',(620*cols,400*r))
+    for i,m in enumerate(ims): sheet.paste(m,(620*(i%cols),400*(i//cols)))
+    sheet.save(sys.argv[1])

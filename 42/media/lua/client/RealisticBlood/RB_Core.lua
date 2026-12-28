@@ -11,7 +11,7 @@ RB.raining = false
 -- Which side a right-handed swing throws blood to: 1 = to the attacker's left, -1 = to the right.
 RB.SWING_SIDE = 1
 
-local floor, sin, cos, sqrt, abs = math.floor, math.sin, math.cos, math.sqrt, math.abs
+local floor, sin, sqrt, min, max = math.floor, math.sin, math.sqrt, math.min, math.max
 
 function RB.rnd(a, b) return ZombRandFloat(a, b) end
 function RB.chance(p) return ZombRandFloat(0, 1) < p end
@@ -44,41 +44,114 @@ end
 
 ---------------------------------------------------------------- settings
 
+-- Upper limits of everything that exists at the same time.
 local QUALITY = {
-    { particles = 160, spots = 250,  cells = 900, faces = 90 },
-    { particles = 320, spots = 550,  cells = 1800, faces = 220 },
-    { particles = 600, spots = 1200, cells = 3200, faces = 420 },
+    { drops = 90,  puffs = 10, threads = 60,  spots = 220, pools = 40,  faces = 90 },
+    { drops = 180, puffs = 22, threads = 140, spots = 480, pools = 90,  faces = 200 },
+    { drops = 320, puffs = 40, threads = 260, spots = 900, pools = 160, faces = 380 },
 }
 
 local options = PZAPI.ModOptions:create("RealisticBlood", getText("UI_RB_Title"))
-local optEnabled = options:addTickBox("enabled", getText("UI_RB_Enabled"), true, getText("UI_RB_Enabled_tip"))
-local optTotal = options:addSlider("total", getText("UI_RB_Total"), 0.2, 2, 0.1, 1.0, getText("UI_RB_Total_tip"))
-local optAmount = options:addSlider("amount", getText("UI_RB_Amount"), 0.2, 2.5, 0.1, 1.0, getText("UI_RB_Amount_tip"))
-local optFlow = options:addSlider("flow", getText("UI_RB_Flow"), 0.2, 2.5, 0.1, 1.0, getText("UI_RB_Flow_tip"))
-local optPool = options:addSlider("poolSize", getText("UI_RB_Pool"), 0.3, 2, 0.1, 1.0, getText("UI_RB_Pool_tip"))
-local optTile = options:addSlider("tileLimit", getText("UI_RB_Tile"), 0.2, 1, 0.05, 0.5, getText("UI_RB_Tile_tip"))
-local optGrow = options:addSlider("growSpeed", getText("UI_RB_Grow"), 0.5, 3, 0.1, 1.0, getText("UI_RB_Grow_tip"))
-local optRange = options:addSlider("range", getText("UI_RB_Range"), 0.3, 2, 0.1, 1.0, getText("UI_RB_Range_tip"))
-local optDry = options:addSlider("dryHours", getText("UI_RB_Dry"), 1, 48, 1, 8, getText("UI_RB_Dry_tip"))
-local optVanilla = options:addTickBox("hideVanilla", getText("UI_RB_HideVanilla"), true, getText("UI_RB_HideVanilla_tip"))
-local optWalls = options:addTickBox("walls", getText("UI_RB_Walls"), true, getText("UI_RB_Walls_tip"))
-local optWallAmount = options:addSlider("wallAmount", getText("UI_RB_WallAmount"), 0, 2, 0.1, 1.0, getText("UI_RB_WallAmount_tip"))
+local function slider(id, name, from, to, step, value)
+    return options:addSlider(id, getText("UI_RB_" .. name), from, to, step, value, getText("UI_RB_" .. name .. "_tip"))
+end
+local function tick(id, name, value)
+    return options:addTickBox(id, getText("UI_RB_" .. name), value, getText("UI_RB_" .. name .. "_tip"))
+end
+local optEnabled = tick("enabled", "Enabled", true)
+local optTotal = slider("total", "Total", 0.2, 2, 0.1, 1.0)
+local optForce = slider("range", "Force", 0.3, 2, 0.1, 1.0)
+local optMist = slider("mist", "Mist", 0, 2, 0.1, 1.0)
+local optThreads = slider("threads", "Threads", 0, 2, 0.1, 1.0)
+local optAmount = slider("amount", "Amount", 0.2, 2.5, 0.1, 1.0)
+local optFlow = slider("flow", "Flow", 0.2, 2.5, 0.1, 1.0)
+local optPool = slider("poolSize", "Pool", 0.3, 2, 0.1, 1.0)
+local optTile = slider("tileLimit", "Tile", 0.2, 1, 0.05, 0.5)
+local optGrow = slider("growSpeed", "Grow", 0.5, 3, 0.1, 1.0)
+local optDry = slider("dryTime", "Dry", 0.2, 10, 0.2, 1.0)
+local optFade = slider("fadeTime", "Fade", 0.2, 10, 0.2, 1.0)
+local optKeep = tick("keepSmall", "Keep", false)
+local optVanilla = tick("hideVanilla", "HideVanilla", true)
+local optWalls = tick("walls", "Walls", true)
+local optWallAmount = slider("wallAmount", "WallAmount", 0, 2, 0.1, 1.0)
 local optQuality = options:addComboBox("quality", getText("UI_RB_Quality"), getText("UI_RB_Quality_tip"))
 optQuality:addItem("UI_RB_Quality_Low", false)
 optQuality:addItem("UI_RB_Quality_Medium", true)
 optQuality:addItem("UI_RB_Quality_High", false)
 
 function RB.limits() return QUALITY[optQuality:getValue()] or QUALITY[2] end
-
--- Game hours in seconds of RB.now, which runs faster with the game when time is sped up.
-local function hours(h) return h * getGameTime():getMinutesPerDay() * 2.5 end
-function RB.drySeconds() return hours(optDry:getValue()) end
 function RB.wallsEnabled() return optWalls:getValue() and optWallAmount:getValue() > 0 end
 function RB.wallAmount() return optWallAmount:getValue() end
 function RB.poolSize() return optPool:getValue() end
 function RB.tileLimit() return optTile:getValue() end   -- share of a tile that puddles may cover
 function RB.growSpeed() return optGrow:getValue() end
-function RB.range() return optRange:getValue() end
+function RB.force() return optForce:getValue() end
+function RB.mist() return optMist:getValue() end
+function RB.threads() return optThreads:getValue() end
+
+---------------------------------------------------------------- the life of a mark
+-- Blood appears, dries and vanishes by erosion: a threshold runs over a mask with noise and eats the
+-- shape, instead of the whole mark turning paler. The masks are cut into frames beforehand, 0 = whole and
+-- 15 = nothing left, and two neighbouring frames are blended.
+--
+-- A mark has: born (may lie a little ahead: the blood is still flying), appear (seconds it spreads for),
+-- dry (seconds until it is dry), and small ones also wait and fade (seconds they stay dry and vanish in).
+-- RB.now runs with the game: faster on fast forward, not at all on pause.
+
+RB.LAST = 15
+local WET_FOR = 0.1   -- first part of the drying time in which nothing can be seen yet
+
+local stage = { fresh = nil, dry = 0, eaten = 0 }
+
+-- fresh: frame of the wet layer or nil. dry: strength of the dry layer under it. eaten: its frame.
+-- Returns nil while there is nothing to see and false when the mark is gone for good. The table is reused.
+function RB.stage(m)
+    local age = RB.now - m.born
+    if age < 0 then return nil end
+    stage.eaten, stage.dry = 0, 0
+    if age < m.appear then
+        local left = 1 - age / m.appear
+        stage.fresh = RB.LAST * left * left
+        return stage
+    end
+    local dry = m.dry * optDry:getValue()
+    local p = (age - m.appear) / dry
+    if p < 1 then
+        p = (p - WET_FOR) / (1 - WET_FOR)
+        stage.fresh = p > 0 and RB.LAST * p or 0
+        stage.dry = max(0, min(1, p * 12))
+        return stage
+    end
+    stage.fresh, stage.dry = nil, 1
+    if m.fade and (m.hurried or not optKeep:getValue()) then
+        local q = (age - m.appear - dry - m.wait) / (m.fade * optFade:getValue())
+        if q >= 1 then return false end
+        stage.eaten = q > 0 and RB.LAST * q or 0
+    end
+    return stage
+end
+
+-- Gives a mark the times of a small drop or of a large trace.
+function RB.setTimes(m, small)
+    m.born = m.born or RB.now
+    m.appear = m.appear or RB.rnd(0.08, 0.2)
+    if small then
+        m.dry, m.wait, m.fade = RB.rnd(40, 90), RB.rnd(0, 60), RB.rnd(60, 180)
+    else
+        m.dry = RB.rnd(120, 240)
+    end
+    m.wash = 0
+    return m
+end
+
+-- Lets a dry mark that is over the limit vanish now, ahead of time but still by erosion.
+function RB.hurry(m)
+    if m.hurried or RB.now < m.born + m.appear + m.dry * optDry:getValue() then return end
+    m.hurried = true
+    m.born, m.wait, m.fade = RB.now - m.appear - m.dry * optDry:getValue(), 0, 5 / optFade:getValue()
+end
+
+function RB.drySpeed() return optDry:getValue() end
 
 ---------------------------------------------------------------- vanilla blood
 -- The game throws its own blood while the sandbox option "BloodLevel" is above 1. There is no switch
@@ -143,14 +216,8 @@ local function levelFactor()
     return LEVEL_FACTOR[vanillaLevel or bloodOption():getValue()] or 1
 end
 
--- Blood keeps its shape when it dries: it only gets darker and a little fainter.
-function RB.dryAlpha(born)
-    local dry = RB.drySeconds()
-    return 1 - 0.3 * math.max(0, math.min(1, (RB.now - born - dry * 0.4) / (dry * 0.6)))
-end
-
--- How much of a mark rain washes away in some seconds; 1 = all of it.
-function RB.washing(seconds) return seconds / hours(1) end
+-- How much of a mark rain washes away in some seconds; 1 = all of it. It takes about a game hour.
+function RB.washing(seconds) return seconds / (getGameTime():getMinutesPerDay() * 2.5) end
 
 -- Grows whenever marks or puddles are removed and the lists of them are closed up.
 RB.removed = 0
@@ -241,92 +308,7 @@ function RB.light(tile, playerIndex)
     return light
 end
 
----------------------------------------------------------------- stains that stay in the save
--- Permanent marks use the game's own floor blood: it is saved with the map, fades with time and can
--- be cleaned. Each batch redraws a map chunk, so marks are collected and added a few times a second.
-
-local stainQueue = {}
-local stainTimer = 0
-local stainShift = {}
-
-local STAIN_NAMES = { "small", "med", "large" }
-
-local function stainOffset(kind)
-    local shift = stainShift[kind]
-    if shift then return shift end
-    local group, index = 1, kind + 1
-    if kind >= 16 then group, index = 3, kind - 15 elseif kind >= 8 then group, index = 2, kind - 7 end
-    shift = { 0, 0 }
-    local texture = getTexture("blood_floor_" .. STAIN_NAMES[group] .. "_0" .. index)
-    if texture then
-        -- The game draws these up and left of the point it is given; shift the point to compensate.
-        local sx = texture:getWidth() / 2 - texture:getOffsetX()
-        local sy = texture:getHeight() / 2 - texture:getOffsetY()
-        shift[1] = (sx / 64 + sy / 32) / 2
-        shift[2] = (sy / 32 - sx / 64) / 2
-    end
-    stainShift[kind] = shift
-    return shift
-end
-
-function RB.stain(x, y, z, group)
-    if #stainQueue >= 200 then return end
-    local kind
-    if group == 3 then kind = 16 + ZombRand(4) elseif group == 2 then kind = 8 + ZombRand(8) else kind = ZombRand(8) end
-    stainQueue[#stainQueue + 1] = { x, y, z, kind }
-end
-
-local function placeStain(x, y, z, kind)
-    local square = getCell():getGridSquare(floor(x), floor(y), floor(z))
-    if not square then return end
-    local shift = stainOffset(kind)
-    local sx, sy = x + shift[1], y + shift[2]
-    if floor(sx) ~= floor(x) or floor(sy) ~= floor(y) then
-        local other = getCell():getGridSquare(floor(sx), floor(sy), floor(z))
-        if other and other:isSolidFloor() and not square:isBlockedTo(other) then
-            square = other
-        else
-            return -- the picture would end up on the other side of a wall or over an edge
-        end
-    end
-    local chunk = square:getChunk()
-    if chunk then chunk:addBloodSplat(sx, sy, z, kind) end
-end
-
-function RB.updateStains(dt)
-    stainTimer = stainTimer + dt
-    if stainTimer < 0.2 or #stainQueue == 0 then return end
-    stainTimer = 0
-    local queue = stainQueue
-    stainQueue = {}
-    for i = 1, #queue do
-        if i <= 60 then
-            local s = queue[i]
-            placeStain(s[1], s[2], s[3], s[4])
-        else
-            stainQueue[#stainQueue + 1] = queue[i]
-        end
-    end
-end
-
--- Blood on a wall. Only north and west walls of a tile have a face the camera can see.
-local WALL_W = { 0, 1, 2, 3, 8, 9, 10, 11, 16, 17, 18, 19 }
-local WALL_N = { 4, 5, 6, 7, 12, 13, 14, 15, 20, 21, 22, 23 }
-
-function RB.wallStain(tile, north)
-    if not RB.wallsEnabled() or not tile.square then return end
-    local field = north and "wallN" or "wallW"
-    if tile[field] and RB.now - tile[field] < 5 then return end
-    tile[field] = RB.now
-    local ids = north and WALL_N or WALL_W
-    local id = ids[ZombRand(#ids) + 1]
-    local flag = north and IsoFlagType.cutN or IsoFlagType.cutW
-    tile.square:DoSplat("overlay_blood_wall_01_" .. id, false, flag, 0, 0, 1)
-end
-
 function RB.resetCore()
     RB.now = 0
     tiles = {}
-    stainQueue = {}
-    stainTimer = 0
 end

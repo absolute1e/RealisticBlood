@@ -1,0 +1,173 @@
+-- fake PZ world
+local floor=math.floor
+World={walls={},tables={},holes={},water={},stairs={},stains={},wallstains={},paused=false,raining=false,visible=true}
+local handlers={}
+Events=setmetatable({},{__index=function(t,k) local e={Add=function(f) assert(f,k); handlers[k]=handlers[k] or {}; table.insert(handlers[k],f) end}; rawset(t,k,e); return e end})
+function fire(name,...) local a={...}; for _,f in ipairs(handlers[name] or {}) do f(a[1],a[2],a[3],a[4]) end end
+local function opt(v) return {value=v,getValue=function(s) return s.value end} end
+Opts={}
+PZAPI={ModOptions={create=function() return {
+ addTickBox=function(s,id,n,v) Opts[id]=opt(v) return Opts[id] end,
+ addSlider=function(s,id,n,a,b,st,v) Opts[id]=opt(v) return Opts[id] end,
+ addComboBox=function(s,id) local o=opt(1) o.n=0 o.addItem=function(q,x,sel) q.n=q.n+1 if sel then q.value=q.n end end Opts[id]=o return o end} end}}
+function getText(s) return s end
+Blood={value=3,getValue=function(s) return s.value end,setValue=function(s,v) s.value=v; Blood.log=(Blood.log or "")..v.." " end}
+local so={getOptionByName=function(_,n) assert(n=="BloodLevel") return Blood end}
+function getSandboxOptions() return so end
+local md={} ModData={getOrCreate=function(k) md[k]=md[k] or {} return md[k] end}
+function save() SavedLevel=Blood.value end
+local tick=1/30
+function setTick(t) tick=t end
+local gt={getMinutesPerDay=function() return 90 end,getMultipliedSecondsSinceLastUpdate=function() return tick end}
+function getGameTime() return gt end
+function getClimateManager() return {isRaining=function() return World.raining end} end
+function isGamePaused() return World.paused end
+WeaponCategory={AXE="axe",BLUNT="blunt",IMPROVISED="imp",LONG_BLADE="long",SMALL_BLADE="small",SMALL_BLUNT="sblunt",SPEAR="spear",UNARMED="unarmed"}
+IsoFlagType=setmetatable({},{__index=function(_,q) return q end}) BloodBodyPartType=setmetatable({},{__index=function(_,k) return k end})
+Vector3f={new=function() return {} end} IsoDirections={N="N"}
+function instanceof(o,c) return o.class==(c=="IsoDeadBody" and "body" or c) end
+local function k(x,y,z) return x..","..y..","..z end
+World.mat={} World.defaultMat="Ceramic" World.solidObj={} World.trees={} World.fence={} World.vehicles={} World.people=nil World.snow=false World.cut=0
+local info={getR=function() return 1 end,getG=function() return 1 end,getB=function() return 1 end}
+local squares={}
+local Sq={}
+Sq.__index=Sq
+function Sq:TreatAsSolidFloor() return self.solid end
+function Sq:isSolidFloor() return self.solid end
+function Sq:isWaterSquare() return World.water[self.k]==true end
+function Sq:HasStairs() return World.stairs[self.k]==true end
+function Sq:isOutside() return true end
+-- World.edges["W"..k] = list of {class=,flags={},props={},open=,...}
+World.edges={}
+local function edgeObj(e,d) local o={class=e.class or "IsoObject"} local flags=e.flags or {} local props=e.props or {}
+ o.getProperties=function() return {get=function(_,n) return props[n] end,has=function(_,f) assert(f) return flags[f]==true or flags[string.gsub(f,"[NW]$","")]==true and string.sub(f,-1)==d end} end
+ o.isTableSurface=function() return false end o.getSurfaceOffsetNoTable=function() return 0 end o.getContainer=function() return nil end
+ o.isNorth=function() return d=="N" end o.isDoor=function() return e.door==true end o.IsOpen=function() return e.open==true end o.isSmashed=function() return e.smashed==true end
+ o.isDestroyed=function() return false end o.isBarricaded=function() return e.barricaded==true end return o end
+local function obj(mat,h,solid,table_,cont) return {getProperties=function() return {get=function(_,n) return n=="FootstepMaterial" and mat or nil end,has=function(_,f) return (f=="solid" and solid=="solid") or (f=="solidtrans" and solid=="solidtrans") end} end,
+ isTableSurface=function() return table_==true end,getSurfaceOffsetNoTable=function() return h or 0 end,getContainer=function() return cont end} end
+function Sq:getObjects() local l={obj(World.mat[self.k] or World.defaultMat)}
+  if World.tables[self.k] then l[#l+1]=obj(nil,World.tables[self.k],"solidtrans",true,nil) end
+  if World.solidObj[self.k] then l[#l+1]=obj(nil,0,"solid",false,{}) end
+  for _,d in ipairs{"W","N"} do
+   if World.walls[d..self.k] then l[#l+1]=edgeObj({flags={cut=true,collide=true}},d) end
+   for _,e in ipairs(World.edges[d..self.k] or {}) do l[#l+1]=edgeObj(e,d) end end
+  return {size=function() return #l end,get=function(_,i) return l[i+1] end} end
+function Sq:isStairBlockedTo() return false end
+function Sq:isSeen(i) assert(i) return World.visible end
+function Sq:HasTree() return World.trees[self.k]==true end
+function Sq:getVehicleContainer() return World.vehicles[self.k] end
+function Sq:getMovingObjects() local l={} for _,a in ipairs(Actors) do if a.class~="body" and not a.gone and floor(a.x)==self.x and floor(a.y)==self.y then l[#l+1]=a end end return {size=function() return #l end,get=function(_,i) return l[i+1] end} end
+BodyScans=0
+function Sq:getStaticMovingObjects() BodyScans=BodyScans+1 local l={} for _,a in ipairs(Actors) do if a.class=="body" and not a.gone and floor(a.x)==self.x and floor(a.y)==self.y and floor(a.z)==self.z then l[#l+1]=a end end return {size=function() return #l end,get=function(_,i) return l[i+1] end} end
+function Sq:getX() return self.x end function Sq:getY() return self.y end function Sq:getZ() return self.z end
+function Sq:getPlayerCutawayFlag(p,t) assert(t) return World.cut end
+function getTimestampMs() return 1 end
+function Sq:getApparentZ(fx,fy) return self.z+(1-fy) end
+function Sq:isBlockedTo(o)
+  if o.x<self.x then return World.walls["W"..self.k]==true end
+  if o.x>self.x then return World.walls["W"..o.k]==true end
+  if o.y<self.y then return World.walls["N"..self.k]==true end
+  if o.y>self.y then return World.walls["N"..o.k]==true end
+  return false end
+function Sq:getLightInfo() return info end
+function Sq:isCouldSee() return World.visible end
+function Sq:DoSplat(n,_,flag) table.insert(World.wallstains,{n=n,flag=flag,x=self.x,y=self.y,z=self.z}) end
+function Sq:getChunk() return {addBloodSplat=function(_,x,y,z,t) assert(t>=0 and t<=20) table.insert(World.stains,{x=x,y=y,z=z,t=t}) end} end
+World.unloaded=nil
+local cell={getGridSquare=function(_,x,y,z)
+  if World.unloaded and World.unloaded(x,y) then return nil end
+  assert(x==floor(x) and y==floor(y) and z==floor(z),"non-integer square")
+  local kk=k(x,y,z) local s=squares[kk]
+  if not s then s=setmetatable({x=x,y=y,z=z,k=kk,solid=(z==0 and not World.holes[kk])},Sq) squares[kk]=s end
+  return s end}
+function cell:gridSquareIsSnow() return World.snow end
+function getCell() return cell end
+function wallW(x,y) World.walls["W"..k(x,y,0)]=true end
+function wallN(x,y) World.walls["N"..k(x,y,0)]=true end
+Tex={} function getTexture(n) if Tex[n] then return Tex[n] end Tex[n]={isReady=function() return not TexLate end,path=n,getWidth=function() return 128 end,getHeight=function() return 64 end,getOffsetX=function() return 0 end,getOffsetY=function() return 0 end} return Tex[n] end
+KINDS={mesh={flags={cut=true,collide=true,transparent=true,TallHoppable=true,SpearOnlyAttackThrough=true},props={Material="MetalWire",FenceTypeHigh="Metal"}},
+ wire={flags={Hoppable=true,collide=true,cut=true},props={FenceTypeLow="Barbwire",Material="Wood"}},
+ wood={flags={cut=true,collide=true,TallHoppable=true},props={FenceTypeHigh="Wood",Material="Wood",MaterialType="Wood_Solid"}},
+ low={flags={Hoppable=true,collide=true,cut=true},props={FenceTypeLow="Wood",Material="Wood",CloseSneakBonus="1000"}},
+ frame={flags={cut=true,collide=true,Window=true}},glass={class="IsoWindow"},broken={class="IsoWindow",smashed=true},
+ door={class="IsoDoor",open=false},doorOpen={class="IsoDoor",open=true}}
+function edge(d,x,y,kind) local key=d..k(x,y,0) World.edges[key]=World.edges[key] or {} table.insert(World.edges[key],KINDS[kind]) World.edges[key].kind=World.edges[key].kind or kind end
+-- characters
+local Chr={} Chr.__index=Chr
+function Chr:getX() return self.x end function Chr:getY() return self.y end function Chr:getZ() return self.z end
+function Chr:getAnimAngleRadians() return self.angle end
+function Chr:isOnFloor() return self.floor==true end
+function Chr:isCrawling() return self.crawl==true end
+function Chr:isFallOnFront() return self.front==true end
+function Chr:isSkeleton() return false end function Chr:isAnimal() return false end
+function Chr:isDoShove() return self.shove==true end function Chr:isAimAtFloor() return self.aimFloor==true end
+function Chr:isCriticalHit() return self.crit==true end
+function Chr:isOnFire() return self.fire==true end function Chr:isKilledByFall() return self.fell==true end
+function Chr:getHitReaction() return self.reaction or "" end
+function Chr:getVariableString(n) assert(n=="ZombieHitReaction") return self.zr or "" end
+function Chr:playBloodSplatterSound() self.sounds=(self.sounds or 0)+1 end
+function Chr:getHitHeadWhileOnFloor() return self.hitHead or 0 end
+function Chr:isHitLegsWhileOnFloor() return self.hitLegs==true end
+function Chr:isDead() return self.dead==true end
+function Chr:getCurrentSquare() return self:getSquare() end
+function Chr:getStaticMovingObjectIndex() return self.gone and -1 or 0 end
+function Chr:getSquare() if self.gone then return nil end return cell:getGridSquare(floor(self.x),floor(self.y),floor(self.z)) end
+function Chr:getModData() self.md=self.md or {} return self.md end
+function Chr:getVehicle() return self.vehicle end
+function Chr:getPlayerNum() return 0 end function Chr:isLocalPlayer() return true end
+function Chr:addBlood(p,a,b,c) assert(p) self.blood=(self.blood or 0)+1 self.parts=(self.parts or '')..p..' ' end
+function Chr:getAngle() return self.angle end
+Redrawn=0
+function Chr:render(x,y,z,light,child,wall,shader) assert(self.class=="body" and light==self:getSquare():getLightInfo(0) and child==true and wall==false and shader==nil and not MaskOff) Redrawn=Redrawn+1 self.redrawn=(self.redrawn or 0)+1
+ if Record then emit("B",x,y,z,self.angle,self.front and 1 or 0) end end
+function newChr(class,x,y,angle) return setmetatable({class=class,x=x,y=y,z=0,angle=angle or 0},Chr) end
+Player=newChr("IsoPlayer",100,100,0)
+function getPlayer() return Player end
+function Chr:isLocalPlayer() return true end
+function getSpecificPlayer(i) return i==0 and Player or nil end
+function getNumActivePlayers() return 1 end
+function weapon(cat,dmg,ranged,falloff) return {isRanged=function() return ranged==true end,isRangeFalloff=function() return falloff==true end,
+ getProjectileCount=function() return falloff and 9 or 1 end,getMaxDamage=function() return dmg end,isOfWeaponCategory=function(_,c) assert(c) return c==cat end} end
+-- drawing
+Draws=0 Record=false
+local masks=0
+IsoSpriteManager={instance={}}
+IsoSprite={CreateSprite=function() return {LoadSingleTexture=function(s,p) s.path=p end} end}
+Anchor=nil CAMX,CAMY=6400.4,3111.3
+IsoSpriteInstance={new=function(sp) return {setScale=function() end,render=function(s,obj,x,y,z,dir,ox,oy,c,prep) assert(MaskOff,"mask") assert(obj==Carrier and Carrier.out,"carrier") assert(c.a==0) assert(x==x and y==y and z==z) Anchor=x+y+2*z end} end}
+local function num(v) assert(type(v)=="number" and v==v and v>-1e8 and v<1e8,"bad number") return v end
+Renderer={glDepthMask=function(_,v) MaskOff=not v end,renderPoly=function(_,t,x1,y1,x2,y2,x3,y3,x4,y4,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4)
+ assert(MaskOff and Anchor,"no anchor") Draws=Draws+1 num(x1) num(y4) num(x3) num(y2) num(v4) assert(a>0 and a<=1.001 and r<=1.5,"colour") assert(u1>=-0.001 and u1<=1.001 and v3>=-0.001 and v3<=1.001,"uv")
+ if Record then emit("Y",t.path,x1+CAMX,y1+CAMY,x2+CAMX,y2+CAMY,x3+CAMX,y3+CAMY,x4+CAMX,y4+CAMY,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4,Anchor) end Anchor=nil end}
+function getCameraOffX() return CAMX end function getCameraOffY() return CAMY end
+function getPlayerScreenLeft() return 0 end function getPlayerScreenTop() return 0 end
+function isoToScreenX(p,x,y,z) return ((x-y)*64-CAMX)/Zoom end function isoToScreenY(p,x,y,z) return ((x+y)*32-z*192-CAMY)/Zoom end
+IsoZombieGiblets={new=function(c) assert(c) Carrier={removeFromWorld=function(s) s.out=true end,removeFromSquare=function() end} return Carrier end}
+Zoom=1 function getCore() return {getZoom=function() return Zoom end,getScreenWidth=function() return 1920 end,getScreenHeight=function() return 1080 end} end
+ColorInfo={new=function(r,g,b,a) return {r=r,g=g,b=b,a=a,set=function(s,r,g,b,a) s.r=r s.g=g s.b=b s.a=a end} end}
+function renderIsoCircle(...) end
+function getRenderer() return Renderer end
+require "RealisticBlood/RB_Main"
+RB=RealisticBlood
+Actors={}
+function run(seconds) local n=floor(seconds/tick+0.5)
+ for i=1,n do for _,a in ipairs(Actors) do if a.vx then a.x=a.x+a.vx*tick a.y=a.y+a.vy*tick end end
+  if not World.paused then fire("OnTick") end fire("OnTickEvenPaused") end end
+function settle() for i=1,8 do fire("OnTick") for j=1,3 do fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end end
+function shot(name) settle() snap(name) end
+function snap(name)
+ openOut(name) Record=true
+ for _,s in ipairs(World.stains) do emit("S",s.x,s.y,s.z,s.t) end
+ for w in pairs(World.walls) do emit("W",w) end
+ for _,s in ipairs(World.wallstains) do emit("P",s.flag,s.x,s.y) end
+ for m,v in pairs(World.mat) do emit("M",m,v) end emit("F",World.snow and "Snow" or World.defaultMat) for t in pairs(World.solidObj) do emit("T",t,69) end for t in pairs(World.trees) do emit("R",t) end for t in pairs(World.fence) do emit("E",t) end
+ for t,h in pairs(World.tables) do emit("T",t,h) end
+ for _,a in ipairs(Actors) do if not a.gone then emit("A",a.class,a.x,a.y,a.z,a.angle,(a.floor or a.class=="body") and 1 or 0,a.front and 1 or 0) end end
+ for key,l in pairs(World.edges) do emit("K",key,l.kind) end if World.roof then emit("Q",World.roof) end
+ emit("G") fire("RenderOpaqueObjectsInWorld",0,1,1,0) emit("O") fire("OnPostRender") Record=false openOut("/dev/null") end
+function die(z,delay,front) z.dead=true fire("OnZombieDead",z) run(delay or 1) z.floor=true run(0.5)
+ local b=newChr("body",z.x,z.y,z.angle) b.front=front b.md={} for k2,v in pairs(z:getModData()) do b.md[k2]=v end z.gone=true
+ table.insert(Actors,b) fire("OnDeadBodySpawn",b) return b end
+function hit(p,z,w) fire("OnWeaponSwing",p,w) fire("OnWeaponHitCharacter",p,z,w,1) end
+function clear() World.walls={} World.tables={} World.mat={} World.defaultMat='Ceramic' World.solidObj={} World.trees={} World.fence={} World.edges={} World.roof=nil World.unloaded=nil World.vehicles={} World.snow=false World.cut=0 World.stains={} World.wallstains={} World.holes={} World.water={} World.stairs={} World.raining=false World.visible=true Actors={} squares={} fire("OnMainMenuEnter") fire("OnGameStart") end
