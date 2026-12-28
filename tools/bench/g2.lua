@@ -1,0 +1,3 @@
+-- TASK_FIX4, item Г: a zombie that dies of the first pellet. One shot must be one hit; in 3.1.1 it is still two.
+local R=RealisticBlood setTick(1/60) local W=weapon("none",2,true,true) local n,p=0,{} local h=R.Effects.hit R.Effects.hit=function(k,x,y,z,a,b,c,d,o) n=n+1 p[n]=o.count return h(k,x,y,z,a,b,c,d,o) end
+for _,dies in ipairs({0,1,2}) do seed(3) clear() run(.2) n,p=0,{} local z=newChr("IsoZombie",101.5,100.5,0) table.insert(Actors,z) z.reaction="ShotHeadFwd" Player.x=103.5 Player.y=100.5 for i=1,9 do fire("OnWeaponHitCharacter",Player,z,W,1) if i==dies then z.dead=true fire("OnZombieDead",z) end end fire("OnTick") print((n==1 and "ok   " or "FAIL ").."dies of pellet "..dies..": hits",n,"pellets",table.concat(p," + ")) end

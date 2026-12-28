@@ -1,6 +1,6 @@
 # Realistic Blood
 
-Мод для **Project Zomboid** (Build 42), который делает кровь реалистичнее. Версия 3.0.0, рассчитан на одиночную игру.
+Мод для **Project Zomboid** (Build 42), который делает кровь реалистичнее. Версия 3.1.1, рассчитан на одиночную игру.
 
 *A Project Zomboid (Build 42) mod that gives blood its own physics: wounds drip, swings throw drops along the blow, bodies leave puddles, blood runs down walls and soaks into the ground. English and Russian interface.*
 
@@ -34,7 +34,7 @@
 
 ## Что ещё не проверено
 
-Методы игры сверены с Build 42.22.2, а код прогнан на тестовом стенде. Новый вид крови в самой игре и в мультиплеере ещё не проверялся. Если что-то работает не так, приложите к сообщению скриншот и файл `Zomboid/console.txt`.
+Методы игры сверены с Build 42.22.2, а код прогнан на тестовом стенде. В игре проверены цвет, место раны и вылет крови. Мультиплеер не проверялся. Если что-то работает не так, включите отладочный счётчик и приложите к сообщению скриншот и файл `Zomboid/console.txt`.
 
 ## Устройство кода
 

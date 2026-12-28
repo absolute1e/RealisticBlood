@@ -1,0 +1,6 @@
+tools/bench/java/
+tools/bench/stdlib.lua
+tools/bench/out/
+tools/bench/shots/
+tools/bench/results/
+__pycache__/
