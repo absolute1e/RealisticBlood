@@ -1,0 +1,44 @@
+# Отправляет мод в Telegram, когда в main меняется modversion в 42/mod.info.
+# Нужен секрет репозитория TG_BOT_TOKEN.
+name: Отправка мода в Telegram
+
+on:
+  push:
+    branches: [main]
+    paths: ['42/mod.info']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: send-mod
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # история нужна для списка изменений
+          persist-credentials: false
+
+      - name: Сравнить версии
+        id: version
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          read_version() { sed -n 's/^modversion=//p' | tr -d '\r' | head -n1; }
+          git cat-file -e "$BEFORE^{commit}" 2>/dev/null || BEFORE="HEAD^"
+          old="$(git show "$BEFORE:42/mod.info" 2>/dev/null | read_version || true)"
+          new="$(read_version < 42/mod.info)"
+          echo "Было: ${old:-нет}, стало: ${new:-нет}"
+          if [ -n "$new" ] && [ "$old" != "$new" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Отправить
+        if: steps.version.outputs.changed == 'true'
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+        run: ./send_mod.sh
