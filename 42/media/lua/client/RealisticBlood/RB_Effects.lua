@@ -87,7 +87,7 @@ local function thread(x, y, z, wx, wy, wz, length, long, delay)
     p.x, p.y, p.z, p.angle, p.length, p.long, p.sheet = x, y, z, atan2(sy, sx), length * HEAD * (0.72 + 0.28 * seen), long, s
     p.look, p.flip, p.wide, p.dark = Shapes.pick(s), RB.chance(0.5) and 1 or -1, RB.rnd(0.9, 1.25), RB.rnd(0.8, 1.15)
     p.born, p.life, p.push = RB.now + (delay or 0) + RB.rnd(0, 0.03), RB.rnd(0.54, 0.62), (long and RB.rnd(44, 62) or RB.rnd(26, 56)) * (0.4 + 0.6 * RB.force()) * (0.45 + 0.55 * seen)
-    p.home, p.low = home, low
+    p.home, p.low, p.turned, p.turnedAt = home, low, 0, 0
 end
 
 -- n short splashes around a direction, and longs strings: few, or they look like a tuft of hair. side and up are the half angles of the fan.
@@ -293,11 +293,8 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         local reach = (2.4 + 1.3 * near) * short
         remember(x, y, z, dx, dy, reach, o.at)
         puff(ox, oy, z, dx * 2.4, dy * 2.4, size, 0.9)
-        -- one more cloud a little further on, as a rule
-        if near > 0.4 and RB.chance(0.9) then
-            local fast = RB.rnd(3.4, 4.2)
-            puff(ox, oy, max(o.tile.z + 0.03, z - 0.02), dx * fast + RB.bell(), dy * fast + RB.bell(), size * RB.rnd(0.62, 0.78), RB.rnd(0.56, 0.68), 0.02)
-        end
+        -- one more cloud a little further on
+        if near > 0.4 then puff(ox, oy, max(o.tile.z + 0.03, z - 0.02), dx * 3.8 + RB.bell(), dy * 3.8 + RB.bell(), size * 0.7, 0.62, 0.02) end
         fan(ox, oy, z, dx, dy, tilt, of(2.5, 3), 1.3 * open, 1.0 * high, 0.7, 1.15, 3 + floor(RB.rnd(0, 1 + 2 * near)), 0.03, n1 and 2)
         comeDown(x, y, z, dx, dy, reach, of(0.4, 5.9), of(1.2, 6.8), of(1.5, 3), 0.32 * wide, of(1, 2), 0.9 + 0.35 * near, o.chr, behind)
         local flesh = n1 and (n1 > 0.4 and 3 or 0) + (n2 > 0.4 and 3 or 0) or near > 0.4 and 3 or 0

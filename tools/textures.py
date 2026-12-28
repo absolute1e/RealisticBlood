@@ -184,8 +184,6 @@ if want('mist'):
             dt=smooth(.5-dots/1.5)*np.clip((t*3.4-when)/.25,0,1)*np.clip((.96-t)/.4-when*.25,0,1)*.55
             sh.put(*at(k,j,8,128,128,1024),np.clip(1-(1-np.clip(A,0,.56))*(1-dt),0,.75),np.clip(.9-.4*dt+.2*(N1-.5),0,1))
     sh.save()
-    # the same clouds, half as large, white times their strength: they take the green out of coloured ground (RB_Render: drawPuff)
-    a=np.round(sh.a*51)*5; a=np.round(a.reshape(a.shape[0]//2,2,a.shape[1]//2,2).mean((1,3))/4)*4; p=os.path.join(OUT,'RB_haze.png'); Image.fromarray(np.dstack([a]*4).astype(np.uint8)).save(p,optimize=True); print('haze',os.path.getsize(p)//1024,'KB',flush=True)
 def strand(rng,X,Y,L,x0,w0,bend,drop,branch):
     # a curved string: many small discs, each with the time at which blood gets there
     n=70; s=np.linspace(0,1,n); a=np.cumsum(rng.normal(size=n)*bend); a-=np.linspace(0,a[-1]*.6,n)

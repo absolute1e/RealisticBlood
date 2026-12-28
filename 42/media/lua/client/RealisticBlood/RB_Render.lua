@@ -730,16 +730,9 @@ local function drawPuff(p, pi)
     local part = frame - k
     local sheet, angle = sheets.mist, p.angle + p.turn * t
     local thick = p.thick * min(1, 0.35 + t * 5)
-    if p.home.mat.tinted then
-        -- Half of what is seen is the ground behind it: over yellow boards or green grass the red would look orange. So the green and the blue of the ground are
-        -- taken out first (the ground times the picture); the cloud itself is as thin as over any other ground.
-        getRenderer():glBlendFunc(774, 771)
-        local haze = sheets.haze
-        local a = thick * p.home.mat.tinted
-        drawTurned(haze, p.look + min(15, floor(frame + 0.5)) * haze.count, x, y, z, cx, cy, half, half, angle, p.flip, a, 0, 0, a, 0.06)
-        getRenderer():glBlendFunc(770, 771)
-    end
-    local r, g, b = MIST[1] * light.r, MIST[2] * light.g, MIST[3] * light.b
+    -- Half of what is seen is the ground behind it: over yellow boards or green grass the usual red would look orange.
+    local mist = p.home.mat.mist or MIST
+    local r, g, b = mist[1] * light.r, mist[2] * light.g, mist[3] * light.b
     drawTurned(sheet, p.look + k * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * (1 - part), 0.06)
     if k < 15 then drawTurned(sheet, p.look + (k + 1) * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * part, 0.06) end
 end
@@ -747,7 +740,7 @@ end
 local STRETCHED, TORN = 0.24, 0.36   -- seconds until a thread is at its full length and until it tears
 local FALL = RB.Path.FALL
 local SLOWING = 5                    -- how fast it loses speed
-local TURNING, PI = 3.2, math.pi     -- radians a second
+local TURNING, BY_AGE, PI = 4, 3.2, math.pi     -- radians a second
 
 -- A thread leaves the wound, flies on, slower and slower, and is pulled down in an arc. It turns the way it flies.
 local function drawThread(t, pi)
@@ -773,7 +766,10 @@ local function drawThread(t, pi)
         -- One that was thrown up would turn over in a frame or two at the top of its arc, as if another string took its place. No faster than most turn.
         local turn = atan2(s * along + 2 * FALL * age * 192 * 0.6, c * along) - angle
         if turn > PI then turn = turn - 2 * PI elseif turn < -PI then turn = turn + 2 * PI end
-        angle = angle + max(-TURNING * age, min(TURNING * age, turn))
+        if not t.turnedAt or t.turnedAt > age then t.turned, t.turnedAt = 0, 0 end
+        local most = TURNING * (age - t.turnedAt)
+        t.turned, t.turnedAt = t.turned + max(-most, min(most, max(-BY_AGE * age, min(BY_AGE * age, turn)) - t.turned)), age
+        angle = angle + t.turned
     end
     local half = t.length / 2
     -- its rear end starts in the wound
