@@ -2,7 +2,7 @@
 --   1. mist: a soft see-through cloud that is blown out of the wound, slows down, tears from its edges and is gone within a second;
 --   2. threads: thin dark strings that shoot out like twigs, fly on, bend down in an arc and tear into bits;
 --   3. drops, and the marks the blood leaves where and when it comes down: on the floor behind the target and on a wall.
--- One hit on one target is one effect, however many pellets it had.
+-- One shot at one target is one effect, however many pellets it had and whichever of them was the deadly one.
 require "RealisticBlood/RB_Particles"
 
 local RB = RealisticBlood
@@ -68,11 +68,11 @@ local function thread(x, y, z, wx, wy, wz, length, long, delay)
     p.home, p.low = home, low
 end
 
--- n threads around a direction: side and up are the half angles of the fan. Of these, longs are long ones.
-local function fan(x, y, z, dx, dy, up, n, side, high, short0, short1, longs, reach)
+-- n threads around a direction: side and up are the half angles of the fan. Of these, longs are long ones. times: of the usual limit.
+local function fan(x, y, z, dx, dy, up, n, side, high, short0, short1, longs, reach, times)
     local base = atan2(dy, dx)
     longs = whole(longs * min(1.5, RB.threads()))
-    n = min(whole(n * RB.threads()), RB.limits().threads - longs)
+    n = min(whole(n * RB.threads()), RB.limits().threads * (times or 1) - longs)
     for i = 1, n + longs do
         local long = i > n
         -- spread evenly with some disorder, or they would bunch up
@@ -224,7 +224,8 @@ function Effects.note(x, y, z, name)
 end
 
 -- A blow or shot through the point (x, y, z). (dx, dy): the way the blood goes. up0, up1: its upward speed.
--- o: chr, tile (where chr stands), share, zone, power, lying, near (0-1, how much of the shot hit), side (which way a blade swept).
+-- o: chr, tile (where chr stands), share, zone, power, lying, near (0-1, how much of the shot hit), near1 and near2 (the same before and after
+-- the deadly pellet, or nil), side (which way a blade swept).
 function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
     begin(o.tile, o.share or 1)
     low = o.at ~= nil and o.at.low
@@ -253,6 +254,10 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
     elseif kind == "shotgun" then
         -- All pellets together: the more of them hit, the stronger and wider.
         local near = o.near
+        -- A deadly shot has two parts (Wounds.answer): the amounts of both are added, the size and the reach are those of the whole shot.
+        local n1, n2 = o.near1, o.near2
+        local function of(a, b) return n1 and 2 * a + b * (n1 + n2) or a + b * near end
+        if n1 then left = left * 2 end
         local size = (2.2 + 2.6 * near) * HEAD * force * cloud
         local reach = (2.4 + 1.3 * near) * short
         remember(x, y, z, dx, dy, reach, o.at)
@@ -260,10 +265,11 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         if near > 0.4 then
             puff(ox, oy, max(o.tile.z + 0.03, z - 0.02), dx * 3.8 + RB.bell(), dy * 3.8 + RB.bell(), size * 0.7, 0.62, 0.02)
         end
-        fan(ox, oy, z, dx, dy, tilt, 6 + 8 * near, 1.3 * open, 1.0 * high, 0.7, 1.15, 0.8 + 1.4 * near, 0.03)
-        comeDown(x, y, z, dx, dy, reach, 0.4 + 5.9 * near, 1.2 + 6.8 * near, 1.5 + 3 * near, 0.32 * wide, 1 + 2 * near, 0.9 + 0.35 * near, o.chr, behind)
-        if near > 0.4 then throw(ox, oy, z, dx, dy, 3, 0.9, 0.8, 2.6, 0.2 * high, 0.9 * high, 0.7, 1.2, 0, "flesh") end
-        throw(ox, oy, z, dx, dy, (8 + 18 * near) * amount, 0.55 * wide, 1.2, 5, up0, up1, 0.6, 1.4, 13)
+        fan(ox, oy, z, dx, dy, tilt, of(6, 8), 1.3 * open, 1.0 * high, 0.7, 1.15, of(0.8, 1.4), 0.03, n1 and 2)
+        comeDown(x, y, z, dx, dy, reach, of(0.4, 5.9), of(1.2, 6.8), of(1.5, 3), 0.32 * wide, of(1, 2), 0.9 + 0.35 * near, o.chr, behind)
+        local flesh = n1 and (n1 > 0.4 and 3 or 0) + (n2 > 0.4 and 3 or 0) or near > 0.4 and 3 or 0
+        if flesh > 0 then throw(ox, oy, z, dx, dy, flesh, 0.9, 0.8, 2.6, 0.2 * high, 0.9 * high, 0.7, 1.2, 0, "flesh") end
+        throw(ox, oy, z, dx, dy, of(8, 18) * amount, 0.55 * wide, 1.2, 5, up0, up1, 0.6, 1.4, n1 and 26 or 13)
     elseif kind == "slash" or kind == "chop" then
         -- The blood follows the edge: it leaves one after another along the arc of the swing.
         local base, side = atan2(dy, dx), o.side

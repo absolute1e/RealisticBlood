@@ -252,6 +252,10 @@ local function locate(h)
     end
 end
 
+local function nearness(h, count)
+    return max(0, min(1, 0.7 * min(1, (count - 1) / (max(2, h.pellets) * 0.6)) + 0.3 * (1.25 - h.distance / 7)))
+end
+
 local function answer(h, share)
     local target, kind, zone, at = h.target, h.kind, h.zone, h.at
     local x, y, z = at.x, at.y, at.z
@@ -260,16 +264,17 @@ local function answer(h, share)
     -- Shot or struck from above: at the floor the blood goes along it.
     if at.low then up0, up1 = 0, 0.22 end
     -- how much of a shotgun's load hit: a few pellets from afar, most of them from close by
-    h.near = 0
+    h.near, h.near1, h.near2 = 0, nil, nil
     if kind == "shotgun" then
-        local all = max(2, h.pellets)
-        h.near = max(0, min(1, 0.7 * min(1, (h.count - 1) / (all * 0.6)) + 0.3 * (1.25 - h.distance / 7)))
+        h.near = nearness(h, h.count)
+        -- The pellets up to the deadly one and those after it: such a shot gives the blood of both parts, but in one burst.
+        if h.first and h.count > h.first then h.near1, h.near2 = nearness(h, h.first), nearness(h, h.count - h.first) end
     end
     h.side, h.tile, h.chr, h.share = side, tile, target, share
     RB.Drops.source = target
     RB.Effects.hit(kind == "stomp" and "blunt" or kind, x, y, z, dx, dy, up0, up1, h)
     RB.Drops.source = nil
-    openWound(target, kind, h, zone == "head" and 1.2 or 1)
+    openWound(target, kind, h, (zone == "head" and 1.2 or 1) * (h.near1 and 2 or 1))
     target:playBloodSplatterSound()
 end
 
@@ -284,7 +289,7 @@ function Wounds.answerHits()
     local share = n == 1 and 1 or max(0.4, 1.4 / n)
     for i = 1, n do
         answer(pending[i], share)
-        pending[i].target, pending[i].chr, pending[i].attacker = nil, nil, nil
+        pending[i].target, pending[i].chr, pending[i].attacker, pending[i].death = nil, nil, nil, nil
     end
     if started then
         local pellets = 0
@@ -304,6 +309,8 @@ function Wounds.onHit(attacker, target, weapon)
         if h.zone ~= "head" and hitPart(h.kind, target, h.reaction, h.lying) == "head" then
             h.part, h.hand = "head", nil
             locate(h)
+            -- the puddle comes from the same wound
+            if h.death then h.death.part, h.death.hand = h.part, nil end
         end
         return
     end
@@ -331,7 +338,7 @@ function Wounds.onHit(attacker, target, weapon)
             pending[waitingHits] = h
         end
         h.target, h.kind, h.part, h.hand, h.reaction, h.lying, h.power = target, kind, part, hand, reaction, lying, power
-        h.attacker = attacker
+        h.attacker, h.first, h.death = attacker, nil, nil
         h.fx, h.fy, h.distance, h.count, h.pellets = fx, fy, distance, 1, weapon:getProjectileCount()
         h.weapon = RB.Meter.on and weapon:getFullType() or nil
         locate(h)
@@ -445,8 +452,10 @@ function Wounds.onDeath(zombie)
     if not death then return end
     RB.hideVanilla(12)
     if death.size ~= POOL_SIZE.nose and not zombie:isAnimal() then soakClothes(zombie, death.zone) end
-    -- The blow that killed it is answered first.
-    Wounds.answerHits()
+    -- The blow that killed it is not answered yet: the game reports the other pellets of the same shot only after the death, and all of them
+    -- are one hit. They are answered together with the next tick.
+    local blow = sameBlow(zombie)
+    if blow then blow.first = blow.count end
     RB.Drops.source = zombie
     local tile = RB.tile(floor(zombie:getX()), floor(zombie:getY()), floor(zombie:getZ() + 0.01))
     if death.cause == "crushed" then
@@ -461,7 +470,10 @@ function Wounds.onDeath(zombie)
     RB.Drops.source = nil
     -- A broken skull bleeds more than anything else.
     if death.cause == "crushed" or not worst or death.cause == "blast" or death.cause == "vehicle" then death.part = death.zone
-    else death.part, death.hand = worst.part, worst.hand end
+    else
+        death.part, death.hand = worst.part, worst.hand
+        if blow then blow.death = death end
+    end
     Corpses.died(zombie, death)
 end
 
