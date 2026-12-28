@@ -44,7 +44,7 @@ end
 -- A single drop. volume: blood that may run down. angle: the way it flew over the face, nil if it was slow.
 function Faces.drop(h, size, volume, angle)
     if RB.Drops.melt(h.tile, h.axis, h.x, h.y, h.z) then return end
-    local look = angle and Shapes.pick(Shapes.sheets.spot, 8, 15) or Shapes.pick(Shapes.sheets.spot, 0, 7)
+    local look = Shapes.pick(Shapes.sheets.spot, angle and Shapes.STREAKS or Shapes.DROPS)
     Store.add(newMark(h, "spot", look, size * (angle and 0.17 or 0.13), size * 0.13, true, 0, 0, angle))
     if volume > 0.03 and RB.chance(0.35) then addRun(h, volume * 0.6, RB.rnd(0.3, 1.5), 0, 0) end
 end
@@ -84,7 +84,7 @@ end
 function Faces.close(h, size, chr, born)
     makePlace(h)
     Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.8, 1), false, 0, 0, nil, born))
-    Store.add(newMark(h, "spot", Shapes.pick(Shapes.sheets.spot, 0, 7), RB.rnd(0.12, 0.19), RB.rnd(0.10, 0.16), false,
+    Store.add(newMark(h, "spot", Shapes.pick(Shapes.sheets.spot, Shapes.DROPS), RB.rnd(0.12, 0.19), RB.rnd(0.10, 0.16), false,
         RB.bell() * size * 0.4, RB.bell() * size * 0.12, nil, born + 0.04))
     if RB.chance(0.7) then addRun(h, RB.rnd(0.04, 0.09), RB.rnd(0.8, 3), RB.bell() * size * 0.2, 0, born) end
     if not chr then return end

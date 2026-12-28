@@ -19,10 +19,10 @@ def marks(name,cw,ch,row,shapes,sizes,dirs,count=8,small=False):
     fr=[(f,'wet') for f in(0,3,6,9,12)]+([(f,'drysmall') for f in(0,3,6,9,12)] if small else [(15,'dry')])
     return dict(sheet=name,cw=cw,ch=ch,row=row,shapes=shapes,cells=[lambda s,f=f:f*count+s for f,_ in fr],cols=[c for _,c in fr],sizes=sizes,dirs=dirs,grounds=('hard','soft'))
 KINDS={
- 'burst':marks('burst',192,96,10,range(8),[(.68,.33)],12), 'spray':marks('spray',192,96,10,range(8),[(.78,.38)],12),
- 'speck':marks('speck',128,128,8,range(8),[(.31,.21)],8,8,True), 'splash':marks('wall',128,128,8,range(8),[(.31,.26)],4),
- 'drop':marks('spot',64,64,16,range(0,8),[(.10,.09),(.15,.135)],4,16,True), 'streak':marks('spot',64,64,16,range(8,16),[(.15,.10),(.215,.14)],12,16,True),
- 'seam':marks('spot',64,64,16,range(8,12),[(.135,.045)],4,16), 'flesh':dict(sheet='flesh',cw=32,ch=32,row=4,shapes=range(3),cells=[lambda s:s]*2,cols=['meat','meatdry'],sizes=[(.1,.09)],dirs=1,grounds=('all',)),
+ 'burst':marks('burst',192,96,10,range(12),[(.68,.33)],12,12), 'spray':marks('spray',192,96,10,range(12),[(.78,.38)],12,12),
+ 'speck':marks('speck',128,128,16,range(12),[(.31,.21)],8,12,True), 'splash':marks('wall',128,128,16,range(12),[(.31,.26)],4,12),
+ 'drop':marks('spot',64,64,16,[*range(0,8),*range(16,20)],[(.10,.09),(.15,.135)],4,24,True), 'streak':marks('spot',64,64,16,[*range(8,16),*range(20,24)],[(.15,.10),(.215,.14)],12,24,True),
+ 'seam':marks('spot',64,64,16,range(8,12),[(.135,.045)],4,24), 'flesh':dict(sheet='flesh',cw=32,ch=32,row=4,shapes=range(3),cells=[lambda s:s]*2,cols=['meat','meatdry'],sizes=[(.1,.09)],dirs=1,grounds=('all',)),
 }
 W2,H2=.58,.3635
 for look,n,sheets in(('pool',12,4),('rag',9,3),('soft',7,3)):

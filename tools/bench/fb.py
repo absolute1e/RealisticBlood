@@ -3,11 +3,11 @@ kw=dict(center=(99.6,100.5),scale=1,size=(420,300),actors=False)
 def one(f):
     a=np.asarray(render(f,**kw)).astype(float); return f,a
 if __name__=='__main__':
-    V=sys.argv[1]; F=sorted(glob.glob('shots/f_%s_*.txt'%V)); by={}
+    V=sys.argv[1]; F=sorted(f.replace(chr(92),'/') for f in glob.glob('shots/f_%s_*.txt'%V)); by={}
     # flying blood is left out: only the parts of the floor and quads on the floor sheets, up to the mark of the air
     for f in F:
         t=open(f).read(); i=t.find('\nO'); open(f+'g','w').write(t[:i+1]); 
-    with ProcessPoolExecutor(4) as p:
+    with ProcessPoolExecutor(3) as p:
         for f,a in p.map(one,[f+'g' for f in F],chunksize=4): m=re.match(r'shots/f_\w+?_(\w+)_(\d+)',f); by.setdefault(m[1],[]).append((int(m[2]),a))
     for g in by:
         fr=by[g]; 

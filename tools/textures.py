@@ -50,12 +50,20 @@ def blob(rng,X,Y,cx,cy,r,rag=.25,stretch=1,ang=0,n=7):
     return np.hypot(u,v)-r*np.clip(R,.35,1.8)
 def dryluma(D,N): return np.clip(1-.42*np.exp(-(D/2.2)**2)-.22*(N-.5),.3,1)
 want=lambda n: not ONLY or n in ONLY
+# Shapes 0-7 are the first ones and stay as they are: saves know a mark by the number of its shape. Those from 8 on were added for more
+# variety, each with a character of its own: (how far along it is thick, how wide, large blots, streaks, dots), 1 is like the first ones.
+MORE=12
+PLAIN=(0,1,1,1,1); CHARACTER={8:(-.9,.80,1.30,.70,.80),9:(.7,.55,.75,1.55,.95),10:(.2,1.65,1.15,.75,1.20),11:(-.2,1.10,.95,1.05,1.0)}
+def along(rng,a,b,shift): return rng.beta(a*math.exp(shift*.45),b*math.exp(-shift*.45))
+def lot(rng,lo,hi,times): return int(round(rng.integers(lo,hi)*times))
+def lean(k,u,start,rng): return (u-start)*(.20 if k==11 else 0)     # shape 11 is heavier on one side
+def at(k,j,num,cw,ch,w): c=j*num+k; n=w//cw; return (c%n)*cw,(c//n)*ch
 
 if want('spot'):
-    sh=Sheet('spot',1024,1024); X,Y=grid(64,64)
-    for k in range(16):
+    sh=Sheet('spot',1024,1536); X,Y=grid(64,64)
+    for k in range(24):   # 0-7 and 16-19 fell from above, 8-15 and 20-23 flew in at a flat angle
         rng=np.random.default_rng(100+k); wob=(noise(rng,128,128,18)-.5)
-        if k<8:
+        if k<8 or 16<=k<20:
             r=rng.uniform(13,17); d=blob(rng,X,Y,rng.uniform(-3,3),rng.uniform(-3,3),r,.34,rng.uniform(1,1.35),rng.uniform(0,3))+wob*9
             for i in range(rng.integers(2,5)): # tongues
                 a=rng.uniform(0,6.3); q=r*rng.uniform(.8,1.1); d=np.minimum(d,blob(rng,X,Y,q*math.cos(a),q*math.sin(a),rng.uniform(2.5,4.5),.2,rng.uniform(1.4,2.4),a))
@@ -70,80 +78,80 @@ if want('spot'):
                 q=rng.uniform(12,26); d=np.minimum(d,blob(rng,X,Y,q,rng.normal()*(1+q*.13),rng.uniform(1.1,2.8),.2,rng.uniform(1.4,2.6)))
         A=smooth(.5-d/1.6); M=A>.5; D=edt(M)/S; N=noise(rng,128,128,14)
         F=rank(D+N*3.2,M); F=np.where(M,F,0); L=np.clip(.45+.55*np.exp(-(D/2.6)),0,1)
-        for j in range(15): sh.put(k*64,j*64,erode(A*.96,F,j,15,.22),L)
-        sh.put(k*64,15*64,A*.9,dryluma(D,N))
+        for j in range(15): sh.put(*at(k,j,24,64,64,1024),erode(A*.96,F,j,15,.22),L)
+        sh.put(*at(k,15,24,64,64,1024),A*.9,dryluma(D,N))
     sh.save()
 if want('speck'):
-    sh=Sheet('speck',1024,2048); X,Y=grid(128,128)
-    for k in range(8):
-        rng=np.random.default_rng(200+k); d=np.full(X.shape,99.); F=np.zeros(X.shape); n=rng.integers(60,90)
+    sh=Sheet('speck',2048,1536); X,Y=grid(128,128)
+    for k in range(MORE):
+        ch=CHARACTER.get(k,PLAIN); rng=np.random.default_rng(200+k); d=np.full(X.shape,99.); F=np.zeros(X.shape); n=lot(rng,60,90,ch[4])
         for i in range(n):
-            u=-54+rng.beta(1.25,2.0)*110; v=rng.normal()*(7+(u+54)*.17); v=np.clip(v,-55,55)
+            u=-54+along(rng,1.25,2.0,ch[0])*110; v=rng.normal()*(7+(u+54)*.17)*ch[1]+lean(k,u,-54,rng); v=np.clip(v,-55,55)
             r=1.15+rng.exponential(.7); r=min(r,4.6)*(1.12-.35*(u+54)/110); e=blob(rng,X,Y,u,v,r,.22,rng.uniform(1.1,2.5),math.atan2(v,u+75)+rng.normal()*.15,4)
             m=e<d; d=np.where(m,e,d); F=np.where(m,rng.uniform(0,.75)+np.clip(-e/r,0,1)*.25,F)
         A=smooth(.5-d/1.7); M=A>.4; F=rank(F,M)*1.0; F=np.where(M,F,0)
         L=np.where(d<-1.6,.55,.85)
-        for j in range(15): sh.put(k*128,j*128,erode(A*.95,F,j,15,.3),L)
-        sh.put(k*128,15*128,A*.85,np.full(X.shape,.85))
+        for j in range(15): sh.put(*at(k,j,MORE,128,128,2048),erode(A*.95,F,j,15,.3),L)
+        sh.put(*at(k,15,MORE,128,128,2048),A*.85,np.full(X.shape,.85))
     sh.save()
 if want('burst'):  # what a whole hit leaves on the floor: blots, streaks and dots in a fan from the left edge
-    sh=Sheet('burst',2048,1536); X,Y=grid(192,96)
-    for k in range(8):
-        rng=np.random.default_rng(700+k); d=np.full(X.shape,99.); F=np.zeros(X.shape); W=X.shape[1]
+    sh=Sheet('burst',2048,1920); X,Y=grid(192,96)
+    for k in range(MORE):
+        ch=CHARACTER.get(k,PLAIN); rng=np.random.default_rng(700+k); d=np.full(X.shape,99.); F=np.zeros(X.shape); W=X.shape[1]
         def add(u,v,r,rag,st,ang,n,f):
             global d,F
             e=blob(rng,X,Y,u,v,r,rag,st,ang,n); m=e<d; d=np.where(m,e,d); F=np.where(m,f+np.clip(-e/r,0,1)*.3,F)
-        spread=rng.uniform(.13,.22)
-        for i in range(rng.integers(5,9)):   # heavy blots
-            u=-62+rng.beta(1.6,2.2)*120; v=np.clip(rng.normal()*(5+(u+90)*spread*.7),-36,36); add(u,v,rng.uniform(2.6,5.8),.27,rng.uniform(1.5,3.2),math.atan2(v,u+95)+rng.normal()*.08,8,.7)
-        for i in range(rng.integers(8,13)):  # thin streaks
-            u=-70+rng.beta(1.4,1.6)*145; v=np.clip(rng.normal()*(4+(u+90)*spread),-41,41); add(u,v,rng.uniform(.8,1.5),.3,rng.uniform(5,9),math.atan2(v,u+95),4,rng.uniform(.15,.5))
-        for i in range(rng.integers(90,130)):  # dots
-            u=-86+rng.beta(1.3,1.9)*176; v=rng.normal()*(5+(u+90)*spread*1.15); v=np.clip(v,-44,44); r=min(.8+rng.exponential(.62),3.4)*(1.1-.35*(u+86)/176)
+        spread=rng.uniform(.13,.22)*ch[1]
+        for i in range(lot(rng,5,9,ch[2])):   # heavy blots
+            u=-62+along(rng,1.6,2.2,ch[0])*120; v=np.clip(rng.normal()*(5+(u+90)*spread*.7)+lean(k,u,-90,rng),-36,36); add(u,v,rng.uniform(2.6,5.8),.27,rng.uniform(1.5,3.2),math.atan2(v,u+95)+rng.normal()*.08,8,.7)
+        for i in range(lot(rng,8,13,ch[3])):  # thin streaks
+            u=-70+along(rng,1.4,1.6,ch[0])*145; v=np.clip(rng.normal()*(4+(u+90)*spread)+lean(k,u,-90,rng),-41,41); add(u,v,rng.uniform(.8,1.5),.3,rng.uniform(5,9),math.atan2(v,u+95),4,rng.uniform(.15,.5))
+        for i in range(lot(rng,90,130,ch[4])):  # dots
+            u=-86+along(rng,1.3,1.9,ch[0])*176; v=rng.normal()*(5+(u+90)*spread*1.15)+lean(k,u,-90,rng); v=np.clip(v,-44,44); r=min(.8+rng.exponential(.62),3.4)*(1.1-.35*(u+86)/176)
             add(u,v,r,.22,rng.uniform(1.2,3),math.atan2(v,u+95)+rng.normal()*.1,4,rng.uniform(0,.6))
         A=smooth(.5-d/1.7); M=A>.4; F=np.where(M,rank(F,M),0); L=np.where(d<-1.6,.55,.85)
         for j in range(16):
-            c=j*8+k; x,y=(c%10)*192,(c//10)*96
+            x,y=at(k,j,MORE,192,96,2048)
             if j<15: sh.put(x,y,erode(A*.95,F,j,15,.3),L)
             else: sh.put(x,y,A*.85,np.full(X.shape,.85))
     sh.save()
 if want('spray'):  # thinner than burst: what flies furthest, streaks and dots that get rarer along +x
-    sh=Sheet('spray',2048,1536); X,Y=grid(192,96)
-    for k in range(8):
-        rng=np.random.default_rng(900+k); d=np.full(X.shape,99.); F=np.zeros(X.shape); spread=rng.uniform(.10,.17)
+    sh=Sheet('spray',2048,1920); X,Y=grid(192,96)
+    for k in range(MORE):
+        ch=CHARACTER.get(k,PLAIN); rng=np.random.default_rng(900+k); d=np.full(X.shape,99.); F=np.zeros(X.shape); spread=rng.uniform(.10,.17)*ch[1]
         def add(u,v,r,rag,st,ang,n,f):
             global d,F
             e=blob(rng,X,Y,u,v,r,rag,st,ang,n); m=e<d; d=np.where(m,e,d); F=np.where(m,f+np.clip(-e/r,0,1)*.3,F)
-        for i in range(rng.integers(2,5)):
-            u=-70+rng.beta(1.3,2.2)*130; v=np.clip(rng.normal()*(6+(u+90)*spread),-38,38); add(u,v,rng.uniform(2,4),.27,rng.uniform(2,4),math.atan2(v,u+110),7,.7)
-        for i in range(rng.integers(10,16)):
-            u=-78+rng.beta(1.2,1.7)*155; v=np.clip(rng.normal()*(6+(u+90)*spread),-41,41); add(u,v,rng.uniform(.75,1.4),.3,rng.uniform(4,9),math.atan2(v,u+110),4,rng.uniform(.15,.5))
-        for i in range(rng.integers(45,70)):
-            u=-88+rng.beta(1.2,1.6)*176; v=np.clip(rng.normal()*(8+(u+90)*spread*1.2),-44,44); r=min(.75+rng.exponential(.55),3)
+        for i in range(lot(rng,2,5,ch[2])):
+            u=-70+along(rng,1.3,2.2,ch[0])*130; v=np.clip(rng.normal()*(6+(u+90)*spread)+lean(k,u,-90,rng),-38,38); add(u,v,rng.uniform(2,4),.27,rng.uniform(2,4),math.atan2(v,u+110),7,.7)
+        for i in range(lot(rng,10,16,ch[3])):
+            u=-78+along(rng,1.2,1.7,ch[0])*155; v=np.clip(rng.normal()*(6+(u+90)*spread)+lean(k,u,-90,rng),-41,41); add(u,v,rng.uniform(.75,1.4),.3,rng.uniform(4,9),math.atan2(v,u+110),4,rng.uniform(.15,.5))
+        for i in range(lot(rng,45,70,ch[4])):
+            u=-88+along(rng,1.2,1.6,ch[0])*176; v=np.clip(rng.normal()*(8+(u+90)*spread*1.2)+lean(k,u,-90,rng),-44,44); r=min(.75+rng.exponential(.55),3)
             add(u,v,r,.22,rng.uniform(1.3,3.2),math.atan2(v,u+110)+rng.normal()*.08,4,rng.uniform(0,.6))
         A=smooth(.5-d/1.7); M=A>.4; F=np.where(M,rank(F,M),0); L=np.where(d<-1.6,.55,.85)
         for j in range(16):
-            c=j*8+k; x,y=(c%10)*192,(c//10)*96
+            x,y=at(k,j,MORE,192,96,2048)
             if j<15: sh.put(x,y,erode(A*.95,F,j,15,.3),L)
             else: sh.put(x,y,A*.85,np.full(X.shape,.85))
     sh.save()
 if want('wall'):
-    sh=Sheet('wall',1024,2048); X,Y=grid(128,128)
-    for k in range(8):
-        rng=np.random.default_rng(300+k); N1=noise(rng,256,256,46,4); N2=noise(rng,256,256,16,3); N3=noise(rng,256,256,9,2)
+    sh=Sheet('wall',2048,1536); X,Y=grid(128,128)
+    for k in range(MORE):
+        ch=CHARACTER.get(k,PLAIN); rng=np.random.default_rng(300+k); N1=noise(rng,256,256,46,4); N2=noise(rng,256,256,16,3); N3=noise(rng,256,256,9,2)
         a0=rng.uniform(0,3); st=rng.uniform(1.05,1.4); e=blob(rng,X,Y,0,0,1,.3,st,a0,6)+1  # uneven radius
         halo=smooth(1.15-e/rng.uniform(38,46)+(N1-.5)*1.5)*smooth((60-np.hypot(X,Y))/14)
         halo*=.16+.36*N2+.10*(N3>.62)
         core=blob(rng,X,Y,rng.uniform(-5,5),rng.uniform(-5,5),rng.uniform(11,15),.38,st,a0,8)+(N2-.5)*20+(N3-.5)*7
-        for i in range(rng.integers(6,11)): # separate blots
+        for i in range(lot(rng,6,11,ch[2])): # separate blots
             a=rng.uniform(0,6.3); q=rng.uniform(17,44); core=np.minimum(core,blob(rng,X,Y,q*math.cos(a),q*math.sin(a),rng.uniform(2.6,6.5)*(1.15-q/70),.35,rng.uniform(1,1.9),a)+(N3-.5)*4)
-        for i in range(rng.integers(45,75)): # dots
+        for i in range(lot(rng,45,75,ch[4])): # dots
             a=rng.uniform(0,6.3); q=60*rng.beta(3,2); core=np.minimum(core,blob(rng,X,Y,q*math.cos(a),q*math.sin(a),1.1+min(2.2,rng.exponential(.55)),.2,rng.uniform(1,2),a,3))
         C=smooth(.5-core/2.2); A=1-(1-C*.94)*(1-halo); M=A>.05; D=edt(C>.5)/S
         F=rank(np.where(C>.4,.45+np.clip(D/9,0,1)*.6,halo*.9)+N2*.28,M); F=np.where(M,F,0)
         L=np.where(C>.02,1-(.56*np.clip(D/3+.35,0,1))*C,1)
-        for j in range(15): sh.put(k*128,j*128,erode(A,F,j,15,.28),L)
-        sh.put(k*128,15*128,A*.93,np.clip(1-.25*C*np.exp(-(D/2)**2)-.2*(N2-.5),0,1))
+        for j in range(15): sh.put(*at(k,j,MORE,128,128,2048),erode(A,F,j,15,.28),L)
+        sh.put(*at(k,15,MORE,128,128,2048),A*.93,np.clip(1-.25*C*np.exp(-(D/2)**2)-.2*(N2-.5),0,1))
     sh.save()
 if want('run'):
     sh=Sheet('run',256,2048); X,Y=grid(32,128)
@@ -157,8 +165,8 @@ if want('run'):
         sh.put(k*32,15*128,A*.85,dryluma(D,noise(rng,256,64,12)))
     sh.save()
 if want('mist'):
-    sh=Sheet('mist',1024,2048); X,Y=grid(128,128)
-    for k in range(8):
+    sh=Sheet('mist',2048,1536); X,Y=grid(128,128)
+    for k in range(MORE):
         rng=np.random.default_rng(500+k); N1=noise(rng,256,256,52,4); N2=noise(rng,256,256,20,4); N3=noise(rng,256,256,5,2)
         W1,W2=(noise(rng,256,256,38,4)-.5)*70,(noise(rng,256,256,38,4)-.5)*70; iy,ix=np.mgrid[0:256,0:256]; wy,wx=np.clip(iy+W1,0,255).astype(int),np.clip(ix+W2,0,255).astype(int); N1,N2=N1[wy,wx],N2[wy,wx]
         e=(blob(rng,X,Y,rng.uniform(-4,4),rng.uniform(-4,4),1,.34,rng.uniform(1,1.4),rng.uniform(0,3),5)+1)/50
@@ -173,7 +181,7 @@ if want('mist'):
             f=base+(N2-.5)*(.45+.85*max(0,(t-.3)))
             A=peak*np.clip((f-th)/soft,0,1)**1.15*(.38+.95*N2)*rim*(.8+.4*N3)
             dt=smooth(.5-dots/1.5)*np.clip((t*3.4-when)/.25,0,1)*np.clip((.96-t)/.4-when*.25,0,1)*.55
-            sh.put(k*128,j*128,np.clip(1-(1-np.clip(A,0,.56))*(1-dt),0,.75),np.clip(.9-.4*dt+.2*(N1-.5),0,1))
+            sh.put(*at(k,j,MORE,128,128,2048),np.clip(1-(1-np.clip(A,0,.56))*(1-dt),0,.75),np.clip(.9-.4*dt+.2*(N1-.5),0,1))
     sh.save()
 def strand(rng,X,Y,L,x0,w0,bend,drop,branch):
     # a curved string: many small discs, each with the time at which blood gets there
@@ -192,9 +200,9 @@ def strand(rng,X,Y,L,x0,w0,bend,drop,branch):
         i=rng.integers(12,45); q=rng.uniform(.18,.36)*L; b=a[i]+rng.choice([-1,1])*rng.uniform(.5,1); m=18
         ss=np.linspace(0,1,m); add(px[i]+np.cos(b)*q*ss,py[i]+np.sin(b+.4*ss)*q*ss,w0*(.75-.4*ss),s[i]+ss*.3)
     return d,np.clip(T,0,1)
-for name,cw,ch,num,seed in(('thread',64,32,8,600),('long',128,64,8,700)):
+for name,cw,ch,num,seed in(('thread',64,32,MORE,600),('long',128,64,MORE,700)):
     if not want(name): continue
-    sh=Sheet(name,cw*num,ch*16); X,Y=grid(cw,ch)
+    sh=Sheet(name,cw*8,ch*24); X,Y=grid(cw,ch)
     for k in range(num):
         for tryn in range(40):
             rng=np.random.default_rng(seed+k+100*tryn)
@@ -208,7 +216,7 @@ for name,cw,ch,num,seed in(('thread',64,32,8,600),('long',128,64,8,700)):
             if j<=5: t=(j+1)/6; a=A*np.clip((t*1.04-T)/.05,0,1)
             else:
                 t=(j-5)/10.5; a=A*np.clip((cut*.75+nn*.35-t*1.12+.12+.06)/.12,0,1)
-            sh.put(k*cw,j*ch,a*.97,np.clip(.55+.5*np.clip((d+1.6)/1.6,0,1),0,1))
+            sh.put(*at(k,j,num,cw,ch,cw*8),a*.97,np.clip(.55+.5*np.clip((d+1.6)/1.6,0,1),0,1))
     sh.save()
 if want('bits'):
     sh=Sheet('bits',256,32); X,Y=grid(32,16)

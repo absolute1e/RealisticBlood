@@ -1,10 +1,10 @@
 -- How much blood a shot makes, on average and how far apart the shots are: TASK_FIX4 items В and Г. Compare versions with MOD=...
 -- A row: how it was shot | effects | mist, threads, drops, flesh | marks of each kind | area of the marks in tiles | spread of the area (sd / mean)
-local R=RealisticBlood setTick(1/60) local W,Pi=weapon("none",2,true,true),weapon("none",1,true,false) local N=ROUNDS or 40
+local R=RealisticBlood setTick(1/60) local W,Pi=weapon("none",2,true,true),weapon("none",1,true,false) local N=ROUNDS or 150
 local n=0 local h=R.Effects.hit R.Effects.hit=function(...) n=n+1 return h(...) end
 local function row(name,w,pellets,dies,dist,part)
  local sum={hits=0,puff=0,thread=0,bit=0,flesh=0,burst=0,spray=0,speck=0,small=0,area=0,sq=0}
- for i=1,N do seed(i*7) clear() run(.05) n=0 local z=newChr("IsoZombie",100.5,100.5,0) table.insert(Actors,z) z.reaction=part or "ShotChest" Player.x=100.5+dist Player.y=100.5 Player.angle=math.pi
+ seed(11) for _=1,9 do ZombRand(9) end for i=1,N do clear() run(.05) n=0 local z=newChr("IsoZombie",100.5,100.5,0) table.insert(Actors,z) z.reaction=part or "ShotChest" Player.x=100.5+dist Player.y=100.5 Player.angle=math.pi
   local made={} for k,v in pairs(R.Drops.made) do made[k]=v end
   for k=1,pellets do fire("OnWeaponHitCharacter",Player,z,w,1) if k==dies then z.dead=true fire("OnZombieDead",z) end end run(1.5)
   sum.hits=sum.hits+n for k,v in pairs(made) do sum[k]=sum[k]+R.Drops.made[k]-v end local area=0

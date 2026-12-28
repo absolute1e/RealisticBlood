@@ -252,7 +252,7 @@ local function putCloud(m, pi)
     local w, h = r * 64, r * 32
     p.x, p.y = m.x + r / 2, m.y + r / 2
     p.x1, p.y1, p.x2, p.y2, p.x3, p.y3, p.x4, p.y4 = cx - w, cy - h, cx + w, cy - h, cx + w, cy + h, cx - w, cy + h
-    put(FLOOR, sheets.mist, m.look + floor(4 + 11 * t) * 8, m.pieces, 0.5, 0.13, 0.13, (1 - t) * 0.75, pi)
+    put(FLOOR, sheets.mist, m.look + floor(4 + 11 * t) * sheets.mist.count, m.pieces, 0.5, 0.13, 0.13, (1 - t) * 0.75, pi)
 end
 
 local function putFloor(m, pi)
@@ -614,8 +614,8 @@ local function drawPuff(p, pi)
     local mist = p.home.mat.mist or MIST
     local r, g, b = mist[1] * light.r, mist[2] * light.g, mist[3] * light.b
     local thick = p.thick * min(1, 0.35 + t * 5)
-    drawTurned(sheet, p.look + k * 8, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * (1 - part), 0.06)
-    if k < 15 then drawTurned(sheet, p.look + (k + 1) * 8, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * part, 0.06) end
+    drawTurned(sheet, p.look + k * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * (1 - part), 0.06)
+    if k < 15 then drawTurned(sheet, p.look + (k + 1) * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * part, 0.06) end
 end
 
 local STRETCHED, TORN = 0.24, 0.36   -- seconds until a thread is at its full length and until it tears
@@ -647,7 +647,7 @@ local function drawThread(t, pi)
     local c2, s2 = cos(angle), sin(angle)
     local cx = (t.x - t.y) * 64 + c * far + c2 * half
     local cy = (t.x + t.y) * 32 - t.z * 192 + s * far + drop + s2 * half
-    drawTurned(t.sheet, t.look + floor(frame) * 8, t.x, t.y, t.z - drop / 192, cx, cy, half * 1.08, (t.long and half * 0.54 or half * 0.56) * t.wide, angle, t.flip,
+    drawTurned(t.sheet, t.look + floor(frame) * t.sheet.count, t.x, t.y, t.z - drop / 192, cx, cy, half * 1.08, (t.long and half * 0.54 or half * 0.56) * t.wide, angle, t.flip,
         AIR[1] * light.r * t.dark, AIR[2] * light.g, AIR[3] * light.b, 1, 0.08)
 end
 

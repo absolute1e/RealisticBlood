@@ -17,15 +17,15 @@ local function sheet(name, w, h, cellW, cellH, count)
 end
 
 Shapes.sheets = {
-    spot = sheet("spot", 1024, 1024, 64, 64, 16),       -- 0-7 fell from above, 8-15 flew in along +x
-    speck = sheet("speck", 1024, 2048, 128, 128, 8),    -- a scatter of fine dots, thinning out along +x
-    burst = sheet("burst", 2048, 1536, 192, 96, 8),     -- what a whole hit leaves: a fan of blots and dots along +x
-    spray = sheet("spray", 2048, 1536, 192, 96, 8),     -- thinner: what flies furthest
-    wall = sheet("wall", 1024, 2048, 128, 128, 8),      -- dark middle, pale halo, blots and dots
+    spot = sheet("spot", 1024, 1536, 64, 64, 24),       -- Shapes.DROPS fell from above, Shapes.STREAKS flew in along +x
+    speck = sheet("speck", 2048, 1536, 128, 128, 12),   -- a scatter of fine dots, thinning out along +x
+    burst = sheet("burst", 2048, 1920, 192, 96, 12),    -- what a whole hit leaves: a fan of blots and dots along +x
+    spray = sheet("spray", 2048, 1920, 192, 96, 12),    -- thinner: what flies furthest
+    wall = sheet("wall", 2048, 1536, 128, 128, 12),     -- dark middle, pale halo, blots and dots
     run = sheet("run", 256, 2048, 32, 128, 8),
-    mist = sheet("mist", 1024, 2048, 128, 128, 8),
-    thread = sheet("thread", 512, 512, 64, 32, 8),
-    long = sheet("long", 1024, 1024, 128, 64, 8),
+    mist = sheet("mist", 2048, 1536, 128, 128, 12),
+    thread = sheet("thread", 512, 768, 64, 32, 12),
+    long = sheet("long", 1024, 1536, 128, 64, 12),
     bits = sheet("bits", 256, 32, 32, 16, 16),
     flesh = sheet("flesh", 128, 32, 32, 32, 3),
 }
@@ -52,13 +52,31 @@ function Shapes.preload()
     end
 end
 
--- Picks a shape at random, but never the one picked just before.
-function Shapes.pick(s, from, to)
-    from, to = from or 0, to or s.count - 1
-    local k = from + ZombRand(to - from + 1)
-    if k == s.last then k = from + (k - from + 1) % (to - from + 1) end
-    s.last = k
+-- The two kinds of shapes in the sheet "spot". Saves know a mark by the number of its shape, so new ones only go to the end of a sheet.
+Shapes.DROPS = { 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19 }
+Shapes.STREAKS = { 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23 }
+
+-- A number from 0 to n - 1 at random, but none of the last few that `memory` was asked for.
+function Shapes.fresh(memory, n)
+    local keep = min(4, floor(n / 3))
+    local k = 0
+    for _ = 1, 12 do
+        k = ZombRand(n)
+        local used = false
+        for i = 1, keep do used = used or memory[i] == k end
+        if not used then break end
+    end
+    for i = keep, 2, -1 do memory[i] = memory[i - 1] end
+    memory[1] = k
     return k
+end
+
+-- Picks a shape of a sheet, or one of a list of its shapes.
+function Shapes.pick(s, list)
+    local of = list or s
+    if not of.recent then of.recent = {} end
+    local k = Shapes.fresh(of.recent, list and #list or s.count)
+    return list and list[k + 1] or k
 end
 
 ---------------------------------------------------------------- outlines of puddles

@@ -96,14 +96,40 @@ end
 -- Whether a small mark shows on this floor at all. In grass most drops are lost between the blades.
 local function shows(tile) return tile.mat.marks >= 0.9 or RB.chance(tile.mat.marks) end
 
--- The marks there are: the sheet for drawing them while they spread, the first shape of the sheet, and whether they vanish
--- some time after they are dry.
+-- The marks there are: the sheet for drawing them while they spread, the first shape of the sheet or a list of its shapes, and whether they
+-- vanish some time after they are dry.
 local MARKS = {
     burst = { sheet = "burst", first = 0 }, spray = { sheet = "spray", first = 0 }, splash = { sheet = "wall", first = 0 }, seam = { sheet = "spot", first = 8 },
-    flesh = { sheet = "flesh", first = 0 }, speck = { sheet = "speck", first = 0, small = true }, drop = { sheet = "spot", first = 0, small = true },
-    streak = { sheet = "spot", first = 8, small = true },
+    flesh = { sheet = "flesh", first = 0 }, speck = { sheet = "speck", first = 0, small = true }, drop = { sheet = "spot", cells = Shapes.DROPS, small = true },
+    streak = { sheet = "spot", cells = Shapes.STREAKS, small = true },
 }
-local lastShape = {}
+local recent = {}      -- by name: the shapes used last
+
+-- A shape for a large mark at (x, y): none that lies near it already, or two of a kind side by side would give it away.
+local NEAR = 1.7 * 1.7
+local around = {}
+local function shapeApart(name, tile, x, y, n)
+    for i = 0, n - 1 do around[i] = 0 end
+    for cy = floor((y - 1.7) / 8), floor((y + 1.7) / 8) do
+        for cx = floor((x - 1.7) / 8), floor((x + 1.7) / 8) do
+            local c = Store.chunk(cx, cy, tile.z)
+            if c then
+                for i = 1, #c.marks do
+                    local m = c.marks[i]
+                    if m.turned == name and not m.gone and (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) < NEAR then around[m.shape] = (around[m.shape] or 0) + 1 end
+                end
+            end
+        end
+    end
+    local best, least = 0, 999
+    local start = Shapes.fresh(recent[name], n)
+    for i = 0, n - 1 do
+        local k = (start + i) % n
+        if around[k] < least then best, least = k, around[k] end
+        if least == 0 then break end
+    end
+    return best
+end
 
 -- Gives a mark to the floor, or to the lists of what is drawn if the floor cannot take it.
 local function settle(m)
@@ -122,11 +148,10 @@ local function lay(name, tile, x, y, along, dx, dy, height, born, shape)
     if not height then x, y = Floor.toPixel(x, y) end
     if not shape then
         local n = Floor.shapes(name)
-        shape = ZombRand(n)
-        if shape == lastShape[name] then shape = (shape + 1) % n end
-        lastShape[name] = shape
+        if not recent[name] then recent[name] = {} end
+        if def.small or n < 6 then shape = Shapes.fresh(recent[name], n) else shape = shapeApart(name, tile, x, y, n) end
     end
-    local m = { kind = def.sheet, turned = name, size = size, shape = shape, dir = dir, look = def.first + shape, small = def.small == true, tile = tile, x = x, y = y,
+    local m = { kind = def.sheet, turned = name, size = size, shape = shape, dir = dir, look = def.cells and def.cells[shape + 1] or def.first + shape, small = def.small == true, tile = tile, x = x, y = y,
         along = half, across = across, dx = dx, dy = dy, flip = 1, height = height, born = born }
     -- It has its final look from the moment it lands: blood on the floor does not spread or change any more until it dries.
     m.appear = 0
@@ -140,8 +165,14 @@ function Drops.restore(name, m)
     local def = MARKS[name]
     if not def then return end
     m.kind, m.turned, m.flip = def.sheet, name, 1
-    m.shape = max(0, min(Floor.shapes(name) - 1, m.look - def.first))
-    m.look = def.first + m.shape
+    if def.cells then
+        m.shape = 0
+        for i = 1, #def.cells do if def.cells[i] == m.look then m.shape = i - 1 end end
+        m.look = def.cells[m.shape + 1]
+    else
+        m.shape = max(0, min(Floor.shapes(name) - 1, m.look - def.first))
+        m.look = def.first + m.shape
+    end
     m.size, m.along, m.across = Floor.size(name, m.along)
     m.dir, m.dx, m.dy = Floor.direction(name, m.dx, m.dy)
     if not m.height then m.x, m.y = Floor.toPixel(m.x, m.y) end

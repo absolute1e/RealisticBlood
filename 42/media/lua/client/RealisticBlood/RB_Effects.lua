@@ -21,10 +21,32 @@ local function whole(n) return floor(n + RB.rnd(0, 1)) end
 local left, home = 0, nil
 local probe = Path.newEnd()
 
--- share: less than 1 when several targets are hit at once.
-local function begin(tile, share)
+-- No two hits look alike: each has a character of its own, which is found once when it happens. Every number here is 1 on average, so over
+-- many hits there is as much blood as without it.
+local own = {}
+-- How much a part of the body bleeds. Weighed by how often each is hit (head 6, chest 2, belly, arms 1, legs 0.5) this is 1 as well.
+local PART = { head = 1.02, neck = 1.02, chest = 1.08, belly = 1.05, arm = 0.8, legs = 0.8 }
+local PART_WIDE = { head = 0.95, belly = 1.1, legs = 1.1 }
+
+local function character(o)
+    local part = o and o.at and o.at.part
+    local much = PART[part] or 1
+    -- from close by a little more than from afar; a shotgun has its pellets for that
+    if o and o.distance and o.kind ~= "shotgun" then much = much * max(0.9, min(1.07, 1.07 - 0.02 * o.distance)) end
+    own.marks, own.thick, own.thin = much * RB.rnd(0.78, 1.22), RB.rnd(0.72, 1.28), RB.rnd(0.72, 1.28)      -- marks on the floor: all, heavy, light
+    own.drops, own.strings, own.long = much * RB.rnd(0.7, 1.3), much * RB.rnd(0.7, 1.3), RB.rnd(0.82, 1.18)  -- in the air
+    own.wide = RB.rnd(0.65, 1.35) * (PART_WIDE[part] or 1)
+    own.reach, own.size = RB.rnd(0.8, 1.2) * (part == "legs" and 0.9 or 1), RB.rnd(0.86, 1.14)
+    own.lean = RB.bell() * 0.2                 -- the whole of it goes a little to one side
+    own.heap = RB.rnd(0.68, 1.4)               -- less than 1: thicker far away, more: thicker near the body
+    own.jet = RB.chance(0.45) and (RB.chance(0.5) and 1 or -1) * RB.rnd(0.22, 0.5) or nil      -- a third of it goes its own way
+end
+
+-- share: less than 1 when several targets are hit at once. o: see Effects.hit, or nil.
+local function begin(tile, share, o)
     home = tile
-    left = max(10, floor(RB.limits().hit * share))
+    character(o)
+    left = max(10, floor(RB.limits().hit * share * max(1, own.drops)))
 end
 
 ---------------------------------------------------------------- mist
@@ -70,9 +92,10 @@ end
 
 -- n threads around a direction: side and up are the half angles of the fan. Of these, longs are long ones. times: of the usual limit.
 local function fan(x, y, z, dx, dy, up, n, side, high, short0, short1, longs, reach, times)
-    local base = atan2(dy, dx)
+    local base = atan2(dy, dx) + own.lean
+    side = side * (0.5 + 0.5 * own.wide)
     longs = whole(longs * min(1.5, RB.threads()))
-    n = min(whole(n * RB.threads()), RB.limits().threads * (times or 1) - longs)
+    n = whole(min(n * RB.threads(), RB.limits().threads * (times or 1) - longs) * own.strings)
     for i = 1, n + longs do
         local long = i > n
         -- spread evenly with some disorder, or they would bunch up
@@ -80,7 +103,7 @@ local function fan(x, y, z, dx, dy, up, n, side, high, short0, short1, longs, re
         local a = base + k * side
         local e = up + RB.rnd(-1, 1) * high
         local f = cos(e)
-        local length = long and RB.rnd(1.55, 2.05) or RB.rnd(short0, short1)
+        local length = (long and RB.rnd(1.55, 2.05) or RB.rnd(short0, short1)) * own.long
         thread(x + cos(a) * reach, y + sin(a) * reach, z + sin(e) * 0.02, cos(a) * f, sin(a) * f, sin(e) * 0.41, length, long)
     end
 end
@@ -90,8 +113,11 @@ end
 -- n: how many. spread: half angle. v0, v1: speed in tiles a second. up0, up1: speed upwards in levels a second.
 -- marks: how many of them leave a mark of their own where they land.
 local function throw(x, y, z, dx, dy, n, spread, v0, v1, up0, up1, size0, size1, marks, role)
-    local base = atan2(dy, dx)
-    local force = RB.force()
+    local base = atan2(dy, dx) + own.lean
+    local force = RB.force() * (0.6 + 0.4 * own.reach)
+    -- single drops along the arc of a blade are counted before
+    if n > 1 then n, marks = n * own.drops, whole(marks * own.drops) end
+    spread, size0, size1 = spread * own.wide, size0 * own.size, size1 * own.size
     -- Fewer drops are shown while the frame rate is low, but those that leave marks all fly.
     n = max(min(marks, n), n * RB.load)
     n = min(whole(n), left)
@@ -123,12 +149,14 @@ local function comeDown(x, y, z, dx, dy, reach, thick, thin, specks, spread, wal
     local blood = RB.limits().blood * RB.amount()
     local j = spareJobs[#spareJobs] or {}
     spareJobs[#spareJobs] = nil
-    j.home, j.x, j.y, j.z, j.base, j.at = home, x, y, z, atan2(dy, dx), RB.now
-    j.reach = reach * (0.35 + 0.65 * RB.force())
+    j.home, j.x, j.y, j.z, j.base, j.at = home, x, y, z, atan2(dy, dx) + own.lean, RB.now
+    j.reach, j.heap, j.jet = reach * (0.35 + 0.65 * RB.force()) * own.reach, own.heap, own.jet
     j.fall = sqrt(max(0.04, z - home.z) / Path.FALL)      -- seconds until it is down
-    j.thick, j.thin, j.specks = whole(thick * blood), whole(thin * blood), whole(specks * blood)
+    blood = blood * own.marks
+    j.thick, j.thin, j.specks = whole(thick * blood * own.thick), whole(thin * blood * own.thin), whole(specks * blood)
     if j.thick + j.thin + j.specks == 0 then j.thin = 1 end
     j.walls = max(1, whole(walls * blood))
+    spread = spread * own.wide
     j.spread, j.size, j.chr, j.behind, j.ground = spread, size, chr, behind or 0, ground
     j.i, j.n = 0, max(j.walls, j.thick + j.thin + j.specks)
     jobs[#jobs + 1] = j
@@ -139,6 +167,7 @@ local function ray(j)
     local i, thick, thin, walls, size, reach, behind, home = j.i, j.thick, j.thin, j.walls, j.size, j.reach, j.behind, j.home
     local kind = i <= thick and 1 or i <= thick + thin and 2 or i <= thick + thin + j.specks and 3 or 0
     local a = j.base + RB.bell() * j.spread * 1.5
+    if j.jet and i % 3 == 0 and not j.ground then a = j.base + j.jet + RB.bell() * j.spread * 0.6 end
     if j.ground and kind == 3 and i % 2 == 0 then a = RB.rnd(-PI, PI) end
     local ax, ay = cos(a), sin(a)
     local v = reach / j.fall
@@ -175,7 +204,7 @@ local function ray(j)
     end
     local at = RB.rnd(0, 1)
     if kind < 3 then at = min(1, ((i - (kind == 2 and thick or 0)) - at) / (kind == 1 and thick or thin)) end
-    at = from + (to - from) * at + behind
+    at = from + (to - from) * max(0, at) ^ j.heap + behind
     if at > way - 0.2 then at = way - RB.rnd(0.2, 0.5) end
     if at <= (j.ground and 0.08 or 0.3) then return end
     local born = max(RB.now, j.at + j.fall * RB.rnd(0.85, 1.12))
@@ -227,7 +256,7 @@ end
 -- o: chr, tile (where chr stands), share, zone, power, lying, near (0-1, how much of the shot hit), near1 and near2 (the same before and after
 -- the deadly pellet, or nil), side (which way a blade swept).
 function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
-    begin(o.tile, o.share or 1)
+    begin(o.tile, o.share or 1, o)
     low = o.at ~= nil and o.at.low
     local amount = RB.amount()
     local head = o.zone == "head"
@@ -262,8 +291,11 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         local reach = (2.4 + 1.3 * near) * short
         remember(x, y, z, dx, dy, reach, o.at)
         puff(ox, oy, z, dx * 2.4, dy * 2.4, size, 0.9)
-        if near > 0.4 then
-            puff(ox, oy, max(o.tile.z + 0.03, z - 0.02), dx * 3.8 + RB.bell(), dy * 3.8 + RB.bell(), size * 0.7, 0.62, 0.02)
+        -- one more cloud as a rule, sometimes none or two
+        local more = near > 0.4 and RB.rnd(0, 1) or 0
+        for i = 1, more > 0.8 and 2 or more > 0.2 and 1 or 0 do
+            local fast = RB.rnd(2.6, 5)
+            puff(ox, oy, max(o.tile.z + 0.03, z - RB.rnd(-0.03, 0.05)), dx * fast + RB.bell() * 1.6, dy * fast + RB.bell() * 1.6, size * RB.rnd(0.5, 0.9), RB.rnd(0.5, 0.74), 0.02 * i)
         end
         fan(ox, oy, z, dx, dy, tilt, of(6, 8), 1.3 * open, 1.0 * high, 0.7, 1.15, of(0.8, 1.4), 0.03, n1 and 2)
         comeDown(x, y, z, dx, dy, reach, of(0.4, 5.9), of(1.2, 6.8), of(1.5, 3), 0.32 * wide, of(1, 2), 0.9 + 0.35 * near, o.chr, behind)
@@ -286,7 +318,7 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
                 RB.rnd(0.75, 1.15), false, (k + 1) * 0.045)
         end
         comeDown(x, y, z, dx, dy, reach, 0, 0.25 * power, 1.4, 0.7, 1, 0.55 + 0.15 * power, o.chr, behind)
-        local drops = min(whole(11 * power * amount), left)
+        local drops = min(whole(11 * power * amount * own.drops), left)
         for i = 1, drops do
             local k = (i - 0.5) / drops * 2 - 1
             local a = base + side * k * 0.95 + RB.bell() * 0.12
