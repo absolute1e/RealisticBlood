@@ -142,7 +142,7 @@ function Chr:bonePos(b) local x,y=self:bone3(b) return x,y end
 function Chr:DoSwingCollisionBoneCheck(z,b,r) BoneAsks=(BoneAsks or 0)+1 if z.badBones then error("no such bone") end local x,y=z:bonePos(b) return (x-self.x)^2+(y-self.y)^2<r*r end
 function Chr:setX(v) self.x=v return v end function Chr:setY(v) self.y=v return v end
 function Chr:isRagdollSimulationActive() return self.ragdoll==true end function Chr:isKnockedDown() return self.knocked==true end function Chr:isGettingUp() return self.rising==true end
-function Chr:getCurrentStateName() return self.floor and not self.ragdoll and not self.knocked and "ZombieOnGroundState" or "ZombieIdleState" end function Chr:isSitAgainstWall() return self.sit==true end function Chr:getVariableBoolean(n) assert(n=="onknees") return self.knees==true end
+function Chr:getCurrentStateName() return self.floor and not self.ragdoll and not self.knocked and "ZombieOnGroundState" or "ZombieIdleState" end function Chr:isFakeDead() return self.fake==true end function Chr:isReanimatedForGrappleOnly() return self.carried==true end function Chr:isSitAgainstWall() return self.sit==true end function Chr:getVariableBoolean(n) assert(n=="onknees") return self.knees==true end
 function Chr:getVehicle() return self.vehicle end
 function Chr:getPlayerNum() return 0 end function Chr:isLocalPlayer() return true end
 function Chr:addBlood(p,a,b,c) assert(p) self.blood=(self.blood or 0)+1 self.parts=(self.parts or '')..p..' ' end
@@ -198,8 +198,8 @@ function snap(name)
  for key,l in pairs(World.edges) do emit("K",key,l.kind) end if World.roof then emit("Q",World.roof) end
  for kk,q in pairs(squares) do if q.fo then for n,i in ipairs(q.fo.at) do local t=i.spr.tex local L=q:getLightInfo(0) if i.alpha>0 then emit("X",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,1,1,1,i.alpha,LIGHT[1],LIGHT[2],LIGHT[3]) end end end end
  emit("G") fire("RenderOpaqueObjectsInWorld",0,1,1,0) emit("O") fire("OnPostRender") Record=false openOut("/dev/null") end
-function die(z,delay,front) z.dead=true fire("OnZombieDead",z) run(delay or 1) z.floor=true run(0.5)
- local b=newChr("body",z.x,z.y,z.angle) b.front=front b.md={} for k2,v in pairs(z:getModData()) do b.md[k2]=v end z.gone=true
+function die(z,delay,front) if not z.dead then z.dead=true fire("OnZombieDead",z) end run(delay or 1) z.floor=true run(0.5)
+ local b=newChr("body",z.x+(z.shiftX or 0),z.y,z.angle+(z.turn or 0)) b.pose=z.pose b.z=z.z b.front=front b.fake=z.fake b.md={} for k2,v in pairs(z:getModData()) do b.md[k2]=v end z.gone=true
  table.insert(Actors,b) fire("OnDeadBodySpawn",b) return b end
 function hit(p,z,w) fire("OnWeaponSwing",p,w) fire("OnWeaponHitCharacter",p,z,w,1) end
 function clear() World.walls={} World.tables={} World.mat={} World.defaultMat='Ceramic' World.solidObj={} World.trees={} World.fence={} World.edges={} World.roof=nil World.unloaded=nil World.vehicles={} World.snow=false World.cut=0 World.stains={} World.wallstains={} World.holes={} World.water={} World.stairs={} World.raining=false World.visible=true Actors={} squares={} fire("OnMainMenuEnter") fire("OnGameStart") end

@@ -45,7 +45,8 @@ if (( ${#changes} > MAX_LIST )); then changes="${changes:0:MAX_LIST}…"; fi
 caption="Realistic Blood $version"
 note="release_notes/$version.txt"
 if [[ -s "$note" ]]; then caption="$(tr -d '\r' < "$note")"$'\n\n'"$caption"; fi
-if [[ -n "$changes" ]]; then caption+=$'\n\nИзменения:\n'"$changes"; fi
+# Если в нём уже есть «Изменения:», список из коммитов не нужен.
+if [[ -n "$changes" ]] && ! { [[ -s "$note" ]] && grep -q '^Изменения:' "$note" && (( ! $# )); }; then caption+=$'\n\nИзменения:\n'"$changes"; fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

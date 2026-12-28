@@ -198,7 +198,7 @@ function Meter.show()
     local zoom = getCore():getZoom(0)
     for i = 1, #RB.Effects.shown do
         local h = RB.Effects.shown[i]
-        if h.name and RB.now - h.at < 4 then
+        if h.name and RB.now - h.at < (h.note and 6 or 4) then
             text:DrawString(UIFont.Small, (isoToScreenX(0, h.x, h.y, h.z)) + 10 / zoom, isoToScreenY(0, h.x, h.y, h.z) - 8, h.name, 1, 1, 0, 1)
         end
     end

@@ -1,18 +1,15 @@
 -- What a hit does: which way the blood goes, open wounds that keep bleeding, and the puddle that runs out of a
 -- body depending on how it died.
 require "RealisticBlood/RB_Effects"
-require "RealisticBlood/RB_Body"
+require "RealisticBlood/RB_Corpses"
 
 local RB = RealisticBlood
-local Body = RB.Body
+local Body, Corpses = RB.Body, RB.Corpses
 local Wounds = {}
 RB.Wounds = Wounds
 
 local floor, sin, cos, atan2, exp, min, max =
     math.floor, math.sin, math.cos, math.atan2, math.exp, math.min, math.max
-
--- Distance from the middle of a corpse towards its head.
-local ZONE_ALONG = { head = 0.62, chest = 0.3, belly = 0.08, legs = -0.4 }
 
 -- flow: blood per second right after the hit. fade: seconds until it drops to about a third.
 -- drip: seconds of slow dripping after the stream ends. It leaves drops on the floor, never a puddle.
@@ -26,12 +23,11 @@ local BLEED = {
 local FALL_TIME = 0.7   -- seconds a killed body takes to go down
 local MAX_WOUNDS_PER_BODY = 4
 local MAX_WOUNDS = 60
+local MOST_STAINS = 4    -- under a wound of a body that lies on the floor and lives
 
 local wounds = {}
 local lastHits = {}   -- zombie -> what hit it last
-local waiting = {}    -- id -> death record until the corpse appears
 local blasts = {}     -- explosions of the last moments
-local nextId = 1
 
 Wounds.wounds = function() return wounds end
 
@@ -107,17 +103,13 @@ end
 
 local isLying = Body.isLow
 
-local function lyingPoint(x, y, angle, onFront, zone)
-    local along = ZONE_ALONG[zone] * (onFront and 1 or -1)
-    return x + cos(angle) * along, y + sin(angle) * along
-end
-
 -- An open wound stays on the body: its place is kept as seen from the body. The bones are asked again only when the body goes down or gets up.
 local function fasten(w, p, out)
     local chr = w.chr
     local a = chr:getAnimAngleRadians()
-    local dx, dy = p.x - chr:getX(), p.y - chr:getY()
-    if not p.low then dx, dy = dx + cos(a + w.side) * out, dy + sin(a + w.side) * out end
+    local x, y = p.x, p.y
+    if not p.low then x, y = Body.onItsSide(chr, x + cos(a + w.side) * out, y + sin(a + w.side) * out, p.z) end
+    local dx, dy = x - chr:getX(), y - chr:getY()
     w.ahead, w.aside, w.up, w.low = dx * cos(a) + dy * sin(a), dy * cos(a) - dx * sin(a), p.z - chr:getZ(), isLying(chr)
 end
 
@@ -186,8 +178,12 @@ local function updateWound(w, dt)
     local x, y, z = woundPoint(w)
     local a = chr:getAnimAngleRadians() + w.side
     if isLying(chr) then
-        RB.Drops.mark(x + RB.bell() * 0.3, y + RB.bell() * 0.3, floor(z), RB.rnd(0.6, 1))
-        w.owed = 0
+        -- One that is alive only gets a small stain under the wound; a puddle belongs to the dead.
+        w.owed, w.stains = 0, (w.stains or 0) + 1
+        if w.stains <= MOST_STAINS then
+            x, y = Body.onItsSide(chr, x + RB.bell() * 0.12, y + RB.bell() * 0.12, z)
+            RB.Drops.mark(x, y, floor(z), RB.rnd(0.6, 1))
+        end
         return true
     end
     z = chr:getZ() + (z - chr:getZ()) * sink
@@ -213,6 +209,9 @@ local function closeWounds(chr)
 end
 
 ---------------------------------------------------------------- hits
+
+-- How much a wound bleeds, compared with others.
+local RANK = { shotgun = 5, chop = 4, bullet = 4, slash = 3, stab = 2, stomp = 1, blunt = 1 }
 
 -- True if this blow breaks the skull should it turn out to be the last one.
 local function breaksSkull(kind, zone, lying, attacker, weapon)
@@ -341,8 +340,13 @@ function Wounds.onHit(attacker, target, weapon)
     if instanceof(target, "IsoZombie") then
         local dx, dy = momentum(kind, reaction, fx, fy)
         local last = lastHits[target]
+        if last and RB.now - last.at >= 15 then last = nil end
+        -- of several wounds the strongest one is where the puddle comes from
+        local rank = (RANK[kind] or 1) + (zone == "head" and 0.5 or 0)
+        local worst = last and last.worst
+        if not worst or rank >= worst.rank then worst = { rank = rank, kind = kind, part = h and h.part or zone, hand = h and h.hand } end
         lastHits[target] = {
-            count = (last and RB.now - last.at < 15 and last.count or 0) + 1, at = RB.now, kind = kind, zone = zone, dx = dx, dy = dy, lying = lying,
+            worst = worst, count = (last and last.count or 0) + 1, at = RB.now, kind = kind, zone = zone, dx = dx, dy = dy, lying = lying,
             crushed = breaksSkull(kind, zone, lying, attacker, weapon),
         }
     end
@@ -409,6 +413,8 @@ local function judge(zombie)
             if hit.count >= HEAVY_HITS then size = POOL_SIZE.heavy end
             return { cause = hit.kind, zone = hit.zone, size = size }
         end
+        -- Beaten to death, but it bled from an earlier wound already.
+        if hit.worst and POOL_SIZE[hit.worst.kind] then return { cause = hit.worst.kind, zone = hit.zone, size = POOL_SIZE[hit.worst.kind] } end
         -- Beaten to death with the skull intact: the bleeding stays inside, at most a little from the nose.
         if hit.zone == "head" and RB.chance(0.3) then
             return { cause = "blunt", zone = "head", size = POOL_SIZE.nose }
@@ -430,6 +436,9 @@ function Wounds.onDeath(zombie)
     local data = zombie:getModData()
     data.RB_id = nil
     if not RB.enabled() then return end
+    -- The game also calls it a death when one begins to play dead, and when a corpse that was carried is put down.
+    if zombie.isFakeDead and zombie:isFakeDead() or zombie.isReanimatedForGrappleOnly and zombie:isReanimatedForGrappleOnly() then return end
+    local worst = lastHits[zombie] and lastHits[zombie].worst
     local death = judge(zombie)
     lastHits[zombie] = nil
     closeWounds(zombie)
@@ -450,36 +459,10 @@ function Wounds.onDeath(zombie)
         RB.Effects.hit("blast", p.x, p.y, p.z, death.dx, death.dy, 0, 0.8, { zone = "chest", power = 1, tile = tile, chr = zombie })
     end
     RB.Drops.source = nil
-    death.at = RB.now
-    data.RB_id = nextId
-    waiting[nextId] = death
-    nextId = nextId + 1
-end
-
----------------------------------------------------------------- puddles under bodies
-
-function Wounds.onBody(body)
-    local data = body:getModData()
-    local id = data.RB_id
-    if not id then return end
-    data.RB_id = nil
-    local death = waiting[id]
-    if not death then return end
-    waiting[id] = nil
-    local angle = body:getAngle()
-    local x, y = lyingPoint(body:getX(), body:getY(), angle, body:isFallOnFront(), death.zone)
-    if death.zone ~= "head" then
-        -- Out from under the body on the side the camera sees.
-        local sx, sy = -sin(angle), cos(angle)
-        if sx + sy < 0 then sx, sy = -sx, -sy end
-        x, y = x + sx * 0.14, y + sy * 0.14
-    end
-    local z = floor(body:getZ() + 0.01)
-    -- The head can end up behind a wall in the picture; keep the source on the body's own side of it.
-    local home, tile = RB.tile(floor(body:getX()), floor(body:getY()), z), RB.tile(floor(x), floor(y), z)
-    if tile ~= home and (not tile.solid or RB.blocked(home, tile)) then x, y = body:getX(), body:getY() end
-    -- The body has just come to rest; the blood takes a moment to find its way out.
-    RB.Pools.start(body, x, y, z, death.size, RB.rnd(1, 2))
+    -- A broken skull bleeds more than anything else.
+    if death.cause == "crushed" or not worst or death.cause == "blast" or death.cause == "vehicle" then death.part = death.zone
+    else death.part, death.hand = worst.part, worst.hand end
+    Corpses.died(zombie, death)
 end
 
 ---------------------------------------------------------------- update
@@ -501,22 +484,22 @@ end
 
 function Wounds.update(dt)
     filter(wounds, updateWound, dt)
+    Corpses.update(dt)
+    RB.Pools.update()
     tidyTimer = tidyTimer + dt
     if tidyTimer > 10 then
         tidyTimer = 0
-        local hits, deaths = {}, {}
+        local hits = {}
         for zombie, hit in pairs(lastHits) do
-            if RB.now - hit.at < 5 then hits[zombie] = hit end
+            if RB.now - hit.at < 15 then hits[zombie] = hit end
         end
-        for id, death in pairs(waiting) do
-            if RB.now - death.at < 60 then deaths[id] = death end
-        end
-        lastHits, waiting = hits, deaths
+        lastHits = hits
     end
 end
 
 function Wounds.reset()
-    wounds, lastHits, waiting, blasts = {}, {}, {}, {}
+    wounds, lastHits, blasts = {}, {}, {}
+    Corpses.reset()
     waitingHits = 0
     tidyTimer = 0
     Body.reset()

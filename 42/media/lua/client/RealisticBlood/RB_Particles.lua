@@ -215,6 +215,13 @@ function Drops.splash(x, y, tz, dx, dy)
     if tile.solid then lay("splash", tile, x, y, 0.31, dx, dy) end
 end
 
+-- A short smear of a body that slides over the floor along (dx, dy).
+function Drops.smear(x, y, tz, dx, dy)
+    local tile = RB.tile(floor(x), floor(y), tz)
+    if not tile.solid or not shows(tile) or Drops.melt(tile, nil, x, y, 0) then return end
+    lay("streak", tile, x + RB.bell() * 0.1, y + RB.bell() * 0.1, RB.rnd(0.18, 0.23), dx, dy)
+end
+
 -- A tongue of a puddle that follows a joint of the floor. It dries together with the puddle.
 function Drops.seam(x, y, tz, dx, dy, length, pool)
     local tile = RB.tile(floor(x), floor(y), tz)

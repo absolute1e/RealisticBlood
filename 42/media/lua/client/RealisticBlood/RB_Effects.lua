@@ -212,6 +212,14 @@ local function remember(x, y, z, dx, dy, reach, at)
     list[#list + 1] = { x = x, y = y, z = z, dx = dx, dy = dy, reach = reach, floor = home.z, at = RB.now, low = low, name = at and at.part .. ": " .. (at.bone or "by pose") .. ", " .. at.pose or nil }
 end
 
+-- A point that is not a hit, with a name.
+function Effects.note(x, y, z, name)
+    if not RB.debug() then return end
+    local list = Effects.shown
+    if #list >= 6 then table.remove(list, 1) end
+    list[#list + 1] = { x = x, y = y, z = z, at = RB.now, note = true, name = name }
+end
+
 -- A blow or shot through the point (x, y, z). (dx, dy): the way the blood goes. up0, up1: its upward speed.
 -- o: chr, tile (where chr stands), share, zone, power, lying, near (0-1, how much of the shot hit), side (which way a blade swept).
 function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)

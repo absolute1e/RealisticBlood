@@ -64,17 +64,23 @@ end
 
 ---------------------------------------------------------------- stage
 
-local stage = { frame = 0, wet = 1, dry = 0, gloss = 0, growing = false }
+local stage = { frame = 0, wet = 1, dry = 0, gloss = 0, aged = 0, growing = false }
 
--- frame: 0-28, the frame of the wet layer. wet, dry, gloss: strength of the layers. The table is reused.
+-- frame: 0-28, the frame of the wet layer. wet, dry, gloss: strength of the layers. aged: how far the wet layer has the colour of the dry one. The table is reused.
 function Pools.stage(p)
     local age = RB.now - p.born
     if age <= 0 then return nil end
-    stage.growing, stage.wet, stage.dry = false, 1, 0
+    stage.growing, stage.wet, stage.dry, stage.aged = false, 1, 0, 0
+    if p.full and age >= p.grow then
+        -- it stopped growing before it was complete; it keeps that outline and only changes its colour
+        local q = max(0, min(1, (age - p.grow - REST) / (p.dry * RB.drySpeed())))
+        stage.frame, stage.aged, stage.gloss = p.full, q, max(0, 1 - q * 2.2) * p.full / GROWN
+        return stage
+    end
     if age < p.grow then
         -- fast at first, then slower and slower
         local left = 1 - age / p.grow
-        stage.frame = GROWN * (1 - left * left)
+        stage.frame = min(p.full or GROWN, GROWN * (1 - left * left))
         stage.wet = min(1, age * 4)
         stage.growing, stage.gloss = true, 1 - left
         return stage
@@ -135,8 +141,8 @@ local function choose(home, x, y, z, kind, scale, body)
     local outlines = Shapes.outlines[kind]
     local best, bestScore
     local start = RB.rnd(0, PI * 2)
-    local bodyAngle = body and body:getAngle() or 0
-    local bx, by = body and body:getX() or x, body and body:getY() or y
+    local bodyAngle = body and body.angle or 0
+    local bx, by = body and body.x or x, body and body.y or y
     local ca, sa = cos(bodyAngle), sin(bodyAngle)
     local others = Store.poolsNear(x, y, z, 1.8)
     for i = 1, 14 do
@@ -182,7 +188,8 @@ local function seams(p, mat)
         local dx, dy = way, 0
         if mat.seams == 2 and RB.chance(0.5) then dx, dy = 0, way end
         local reach = c[3] * p.scale
-        RB.Drops.seam(x + dx * reach, y + dy * reach, p.z, dx, dy, RB.rnd(0.10, 0.17), p)
+        local sx, sy = x + dx * reach, y + dy * reach
+        if Shapes.reach(p.tile, floor(sx), floor(sy)) then RB.Drops.seam(sx, sy, p.z, dx, dy, RB.rnd(0.10, 0.17), p) end
     end
 end
 
@@ -191,11 +198,16 @@ local function speckle(p)
     for _ = 1, 1 + ZombRand(3) do
         local a = RB.rnd(0, PI * 2)
         local r = RB.rnd(0.12, 0.34)
-        RB.Drops.speck(p.midX + cos(a) * r - p.dx * 0.1, p.midY + sin(a) * r - p.dy * 0.1, p.z, cos(a), sin(a), p.born + RB.rnd(-0.6, p.grow * 0.5))
+        local x, y = p.midX + cos(a) * r - p.dx * 0.1, p.midY + sin(a) * r - p.dy * 0.1
+        if Shapes.reach(p.tile, floor(x), floor(y)) then RB.Drops.speck(x, y, p.z, cos(a), sin(a), p.born + RB.rnd(-0.6, p.grow * 0.5)) end
     end
 end
 
--- size: smallest and largest scale of the shape; 1 is about a tile long. delay: seconds until it starts.
+local growing = {}      -- puddles whose body must stay where it is
+local rests = {}        -- by serial number: the area that had not been covered yet when a puddle was cut short
+local nextSerial = 1
+
+-- body: x, y and angle of the body it comes from. size: smallest and largest scale of the shape; 1 is about a tile long. delay: seconds until it starts.
 function Pools.start(body, x, y, z, size, delay)
     local home = RB.tile(floor(x), floor(y), z)
     if home.water then
@@ -221,7 +233,10 @@ function Pools.start(body, x, y, z, size, delay)
     if along / (Shapes.POOL_W / 2) > scale * 1.45 then
         -- There is no room for a puddle, or the wound hardly bleeds: a few blots.
         RB.Drops.splash(x, y, z, way.dx, way.dy)
-        for _ = 1, 2 do RB.Drops.mark(x + RB.bell() * 0.4, y + RB.bell() * 0.4, z, RB.rnd(0.8, 1.2)) end
+        for _ = 1, 2 do
+            local bx, by = x + RB.bell() * 0.4, y + RB.bell() * 0.4
+            if Shapes.reach(home, floor(bx), floor(by)) then RB.Drops.mark(bx, by, z, RB.rnd(0.8, 1.2)) end
+        end
         return nil
     end
     -- Puddles much larger than usual, by the player's setting, have no turned pictures.
@@ -231,9 +246,11 @@ function Pools.start(body, x, y, z, size, delay)
     if #recent > 5 then table.remove(recent, 1) end
     local p = {
         x = x, y = y, z = z, kind = kind, shape = way.shape, flip = way.flip, dx = way.dx, dy = way.dy, scale = scale,
-        born = RB.now + delay, grow = RB.rnd(3, 6) / RB.growSpeed(), dry = RB.rnd(360, 720), wash = 0, dryAt = RB.rain, mat = mat, body = body,
+        born = RB.now + delay, grow = RB.rnd(3, 6) / RB.growSpeed(), dry = RB.rnd(360, 720), wash = 0, dryAt = RB.rain, mat = mat, serial = nextSerial,
         turned = turned, size = size, dir = way.dir,
     }
+    nextSerial = nextSerial + 1
+    growing[#growing + 1] = p
     lay(p)
     Store.add(p)
     markTouching(p)
@@ -251,6 +268,7 @@ function Pools.restore(p)
     if not Shapes.outlines[p.kind] or not outlineOf(p) then return end
     local size, along = Floor.size(p.kind, Shapes.POOL_W / 2 * p.scale)
     local want = along / (Shapes.POOL_W / 2)
+    if p.full then p.noFloor = true end
     if want < p.scale * 1.6 and p.scale < want * 1.2 then
         -- puddles of older saves are turned a little, to a direction there is a picture for
         p.turned, p.size, p.scale, p.flip = p.kind, size, want, 1
@@ -261,12 +279,63 @@ function Pools.restore(p)
     markTouching(p)
 end
 
--- True if nothing is left of the plan: the body was taken away before the blood began to run.
-function Pools.cancelled(p)
-    if not p.body then return false end
-    local stopped = RB.now < p.born and p.body:getStaticMovingObjectIndex() < 0
-    if RB.now >= p.born then p.body = nil end
-    return stopped
+-- The body is gone from here: the puddle stays as large as it is now.
+function Pools.cut(p)
+    if p.gone or RB.now >= p.born + p.grow then return end
+    p.body = nil
+    if RB.now <= p.born then
+        rests[p.serial] = p.area
+        Store.remove(p)
+        return
+    end
+    local frame = floor(Pools.stage(p).frame)
+    local part = frame / (p.full or GROWN)
+    rests[p.serial] = p.area * (1 - part)
+    p.full, p.grow, p.area, p.noFloor = max(1, frame), RB.now - p.born, p.area * max(0.1, part), true
 end
 
-function Pools.reset() recent = {} end
+-- Lets a new puddle grow to a given area at most.
+function Pools.limit(p, area)
+    if p.area <= area then return end
+    p.full, p.noFloor = max(1, floor(GROWN * area / p.area)), true
+    p.area = p.area * p.full / GROWN
+end
+
+-- What is left in the body a puddle came from, as an area. Can be asked once. Nil: nothing.
+function Pools.takeRest(serial)
+    if not serial then return nil end
+    local left = rests[serial]
+    rests[serial] = nil
+    return left
+end
+
+function Pools.isWet(x, y, z)
+    local near = Store.poolsNear(x, y, z, 1.2)
+    for i = 1, #near do
+        local p = near[i]
+        if abs(p.x - x) < 0.1 and abs(p.y - y) < 0.1 and RB.now > p.born and RB.now < p.born + p.grow + REST + p.dry * RB.drySpeed() * 0.4 then return true end
+    end
+    return false
+end
+
+-- Looks after the few puddles that still grow: if the body is taken away or pushed aside no more comes out here.
+function Pools.update()
+    local n, count = 0, #growing
+    for i = 1, count do
+        local p = growing[i]
+        if not p.gone and RB.now < p.born + p.grow then
+            local body = p.body
+            if body then
+                p.bodyX, p.bodyY = p.bodyX or body:getX(), p.bodyY or body:getY()
+                if body:getStaticMovingObjectIndex() < 0 or abs(body:getX() - p.bodyX) + abs(body:getY() - p.bodyY) > 0.2 then Pools.cut(p) end
+            end
+            n = n + 1
+            growing[n] = p
+        else
+            p.body = nil
+        end
+    end
+    for i = count, n + 1, -1 do growing[i] = nil end
+end
+
+function Pools.reset() recent, growing, rests = {}, {}, {} end

@@ -12,7 +12,8 @@ local RB = RealisticBlood
 local Body = {}
 RB.Body = Body
 
-local sin, cos, sqrt, asin, abs, min, max = math.sin, math.cos, math.sqrt, math.asin, math.abs, math.min, math.max
+local floor = math.floor
+local sin, cos, sqrt, asin, atan2, abs, min, max = math.sin, math.cos, math.sqrt, math.asin, math.atan2, math.abs, math.min, math.max
 local PI = math.pi
 
 -- Height is counted in tiles here, like width. One tile is so many floor levels (Model.vectorToWorldCoords of the game).
@@ -249,6 +250,7 @@ local function measure(chr, part, side, attacker)
     point.part = part
     -- lies it, or is it still going down?
     local dx, dy = px[last] - px[PELVIS], py[last] - py[PELVIS]
+    point.hipX, point.hipY, point.axis = px[PELVIS], py[PELVIS], atan2(dy, dx)
     local long = 0
     for i = 2, #TORSO do
         long = long + LENGTH[TORSO[i]]
@@ -361,6 +363,17 @@ local function readBones(chr, part, side, attacker)
     return found
 end
 
+-- A head or an arm can stick through a wall in the picture; its blood stays on the side of the body.
+function Body.onItsSide(chr, x, y, z)
+    local cx, cy, cz = chr:getX(), chr:getY(), chr:getZ()
+    local dx, dy, far = RB.normalize(x - cx, y - cy)
+    if far < 0.05 then return x, y end
+    local free = RB.Path.free(RB.tile(floor(cx), floor(cy), floor(cz + 0.01)), cx, cy, max(z, cz + 0.05), dx, dy, far + 0.06)
+    if free >= far + 0.06 then return x, y end
+    far = max(0, free - 0.06)
+    return cx + dx * far, cy + dy * far
+end
+
 -- The point of a part of the body: "head", "neck", "chest", "belly", "arm", "legs", or "aim" for whatever the attacker aims at. side: "L", "R" or nil.
 -- Returns a table with x, y, z (world), part, pose, bone (nil if it was guessed by the pose), ragdoll, low (at the floor).
 function Body.point(chr, part, side, attacker)
@@ -378,6 +391,7 @@ function Body.point(chr, part, side, attacker)
     end
     point.low = point.z < 0.19
     point.z = point.z + chr:getZ()
+    point.x, point.y = Body.onItsSide(chr, point.x, point.y, point.z)
     return point
 end
 

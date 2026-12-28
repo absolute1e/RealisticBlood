@@ -66,7 +66,7 @@ end
 
 local function putPool(p)
     put(short(p.x), short(p.y), p.z, indexOf(POOL_KINDS, p.kind), p.shape, p.flip, short(p.dx), short(p.dy), short(p.scale), age(p.born))
-    put(short(p.grow), short(p.dry), short(RB.washed(p, p.tile)), materialIndex(p.mat), 0)
+    put(short(p.grow), short(p.dry), short(RB.washed(p, p.tile)), materialIndex(p.mat), p.full or 0)
 end
 
 function Save.write()
@@ -148,6 +148,6 @@ function Save.read()
     for i = 1, #d - POOL + 1, POOL do
         RB.Pools.restore({ x = d[i], y = d[i + 1], z = d[i + 2], kind = POOL_KINDS[d[i + 3]] or "pool", shape = d[i + 4], flip = d[i + 5], dx = d[i + 6],
             dy = d[i + 7], scale = d[i + 8], born = now - d[i + 9], grow = d[i + 10], dry = d[i + 11], wash = d[i + 12], dryAt = RB.rain,
-            mat = RB.MATERIALS[MATERIAL_NAMES[d[i + 13]] or "Concrete"] })
+            mat = RB.MATERIALS[MATERIAL_NAMES[d[i + 13]] or "Concrete"], full = (d[i + 14] or 0) > 0 and d[i + 14] or nil })
     end
 end

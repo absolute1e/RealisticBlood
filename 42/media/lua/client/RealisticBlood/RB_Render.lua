@@ -312,6 +312,10 @@ local function putPool(p, pi)
     if stage.wet <= 0 then return end
     local tint = colours.wet
     local r, g, b = tint[1], tint[2], tint[3]
+    if stage.aged > 0 then
+        local dried, k = colours.dry, stage.aged
+        r, g, b = r + (dried[1] - r) * k, g + (dried[2] - g) * k, b + (dried[3] - b) * k
+    end
     local frame = floor(stage.frame)
     local part = stage.frame - frame
     local a = alpha * stage.wet
@@ -426,10 +430,7 @@ local function makeLive(view, pi)
         local c = m.chunk
         local onScreen = c.z <= view.pz and near(m.x, m.y, view.px, view.py)
         local keep = not m.gone
-        if keep and m.isPool and Pools.cancelled(m) then
-            Store.remove(m)
-            keep = false
-        elseif keep and m.life then
+        if keep and m.life then
             if RB.now - m.born >= m.life then
                 Store.remove(m)
                 keep = false
@@ -659,7 +660,10 @@ function Render.hits()
     local list = RB.Effects.shown
     for i = 1, #list do
         local h = list[i]
-        if RB.now - h.at < 4 then
+        if h.note then
+            -- where a puddle begins, and where a body came to rest
+            if RB.now - h.at < 6 then renderIsoCircle(h.x, h.y, h.z, 0.09, 12, 2, 1, 0, 1, 1) end
+        elseif RB.now - h.at < 4 then
             renderIsoCircle(h.x, h.y, h.z, 0.06, 12, 2, 1, 1, 0, 1)
             local down = sqrt(max(0.04, h.z - h.floor) / FALL)
             for k = 1, 8 do
