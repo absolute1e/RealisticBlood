@@ -1,0 +1,69 @@
+-- Runs the test ground without the game. Every object of the game is a stand-in that knows only the methods, and the numbers of arguments, that the
+-- game really has (api.lua, made from its classes by check.ps1). Builds the place, uses every entry of the menu, writes site.txt for the picture.
+local floor=math.floor local bad=0 local function ok(n,c,...) if not c then bad=bad+1 end print((c and "ok   " or "FAIL ")..n,...) end
+local function empty(t) for _ in pairs(t) do return false end return true end
+local J
+local function default(ret) if ret=="boolean" then return false elseif ret=="int" or ret=="float" or ret=="double" or ret=="long" or ret=="short" then return 0 elseif ret=="String" then return "" elseif API[ret] then return J(ret) end return nil end
+function J(kind,own) own=own or {} assert(API[kind],"unknown class "..kind) return setmetatable({kind=kind,own=own},{__index=function(t,k) local m=API[kind][k] if not m then error("the game has no "..kind..":"..tostring(k)) end
+ return function(self,...) local n=select("#",...) assert(self==t,kind..":"..k.." called with a dot") if not m[n] then error(kind..":"..k.." does not take "..n.." arguments") end if own[k] then return own[k](...) end return default(m[n]) end end}) end
+local function list(l) return J("ArrayList",{size=function() return #l end,get=function(i) assert(l[i+1],"index "..i) return l[i+1] end}) end
+local handlers={} Events=setmetatable({},{__index=function(t,k) assert(EVENTS[k],"no such event "..k) handlers[k]=handlers[k] or {} local e={Add=function(f) table.insert(handlers[k],f) end,Remove=function(f) for i,g in ipairs(handlers[k]) do if g==f then table.remove(handlers[k],i) end end end} rawset(t,k,e) return e end})
+local function fire(k,...) local a={...} local c={} for i,f in ipairs(handlers[k] or {}) do c[i]=f end for _,f in ipairs(c) do f(a[1],a[2],a[3],a[4]) end end
+local said={} local realprint=print
+CHALLENGE=false MODE="Sandbox" function isClient() return false end SandboxVars={ZombieConfig={}}
+local core=J("Core",{isChallenge=function() return CHALLENGE end,getChallengeID=function() return CHALLENGE and "RealisticBloodTest" or nil end,getGameMode=function() return MODE end,getOptionUsePhysicsHitReaction=function() return true end,getScreenWidth=function() return 1920 end,getScreenHeight=function() return 1080 end}) function getCore() return core end
+local opts={} local so=J("SandboxOptions",{getOptionByName=function(n) assert(OPTIONS[n],"no option "..n) return J("EnumSandboxOption",{setValue=function(v) opts[n]=v end}) end}) function getSandboxOptions() return so end
+function getClimateManager() return J("ClimateManager") end
+local mod={} function getGameTime() return J("GameTime",{getModData=function() return mod end}) end
+local challenges={} function addChallenge(c) assert(c.id and c.gameMode and c.world and c.x and c.y and c.z and c.OnInitWorld and c.Render and c.AddPlayer and c.RemovePlayer) c.name="Challenge_x" challenges[#challenges+1]=c end
+-- the map
+local squares={} local function key(x,y,z) return x.." "..y.." "..z end local zombies={} local bodies={}
+local function object(kind,sprite,isfloor) local o o=J(kind,{isFloor=function() return isfloor==true end}) rawset(o,"sprite",sprite) return o end
+local function newSquare(x,y,z) local l={} local s s=J("IsoGridSquare",{getObjects=function() return list(l) end,RemoveTileObject=function(o) for i=#l,1,-1 do if l[i]==o then table.remove(l,i) end end return 0 end,
+  addFloor=function(n) assert(TILES[n],"no tile "..tostring(n)) for i=#l,1,-1 do if l[i].own.isFloor() then table.remove(l,i) end end table.insert(l,1,object("IsoObject",n,true)) return l[1] end,
+  AddTileObject=function(o) assert(o.sprite) l[#l+1]=o end,AddSpecialObject=function(o) assert(o.sprite) l[#l+1]=o end,AddStairs=function(north,level,n,pillar,t) assert(north==false and level>=0 and level<=2 and TILES[n] and TILES[pillar] and type(t)=="table") l[#l+1]=object("IsoThumpable",n) return l[#l] end,
+  getDeadBodys=function() local b={} for _,q in ipairs(bodies) do if q.x==x and q.y==y and q.z==z then b[#b+1]=q.o end end return list(b) end,removeCorpse=function(o) for i=#bodies,1,-1 do if bodies[i].o==o then table.remove(bodies,i) end end end,getChunk=function() return J("IsoChunk") end}) rawset(s,"l",l) return s end
+local cell cell=J("IsoCell",{getGridSquare=function(x,y,z) assert(x==floor(x) and y==floor(y)) local k=key(x,y,z) if not squares[k] and z==0 then local s=newSquare(x,y,z) s.l[1]=object("IsoObject","blends_natural_01_21",true) if (x+y)%9==0 then s.l[2]=object("IsoTree","tree") end squares[k]=s end return squares[k] end,
+ createNewGridSquare=function(x,y,z,r) local s=newSquare(x,y,z) squares[key(x,y,z)]=s return s end,getZombieList=function() return list(zombies) end}) function getCell() return cell end
+IsoObject={new=function(c,s,n) assert(c==cell and s.kind=="IsoGridSquare" and TILES[n],"tile "..tostring(n)) return object("IsoObject",n) end} IsoWindow={new=function(c,s,spr,north) assert(c==cell and spr.name and north==true) return object("IsoWindow",spr.name) end}
+function getSprite(n) assert(TILES[n],n) return {name=n} end IsoDirections={N="N"} Keyboard={KEY_HOME=199,KEY_END=207} Perks={Aiming="a",Reloading="r"}
+function instanceof(o,c) return o.kind==c end
+local function character(kind,f) local s={x=0,y=0,z=0,f=f or {}} local own={getX=function() return s.x end,getY=function() return s.y end,getZ=function() return s.z end,setX=function(v) s.x=v return v end,setY=function(v) s.y=v return v end,isDead=function() return s.dead==true end} local o=J(kind,own) rawset(o,"s",s) return o,s,own end
+local inventory={} local player,ps,po=character("IsoPlayer") ps.x,ps.y=7755.5,10313.5
+local function item(n) assert(ITEMS[n],"no item "..n) return J("HandWeapon",{getMaxAmmo=function() return 6 end,haveChamber=function() return true end,isTwoHandWeapon=function() return n~="Base.Pistol" end,getFullType=function() return n end}) end
+local bag=J("ItemContainer",{AddItem=function(i) local it=type(i)=="string" and item(i) or i inventory[#inventory+1]=type(i)=="string" and i or "key" return it end,getFirstTypeRecurse=function() return nil end}) po.getInventory=function() return bag end
+po.teleportTo=function(x,y,z) ps.x,ps.y,ps.z=x,y,z end po.Say=function(t) said[#said+1]=t end local level=0 po.getPerkLevel=function() return level end function getPlayer() return player end
+function addZombiesInOutfit(...) local a={...} assert(select("#",...)==18,"arguments") for _,i in ipairs({7,8,9,10,11,12,14,16,17,18}) do assert(type(a[i])=="boolean","argument "..i) end assert(OUTFITS[a[5]] and type(a[13])=="number" and type(a[15])=="number") assert(squares[key(a[1],a[2],a[3])],"no square") local z,s,own=character("IsoZombie",a) s.x,s.y,s.z=a[1],a[2],a[3] own.isCrawling=function() return a[7] end own.isSitAgainstWall=function() return a[12] end own.isOnFloor=function() return a[10] end own.isFallOnFront=function() return a[8] end own.getCurrentSquare=function() return squares[key(floor(s.x),floor(s.y),floor(s.z))] end own.removeFromWorld=function() for i=#zombies,1,-1 do if zombies[i]==z then table.remove(zombies,i) end end end zombies[#zombies+1]=z return list({z}) end
+local cars=0 function addVehicleDebug(n,d,skin,sq) assert(VEHICLES[n] and d=="N" and sq) cars=cars+1 return J("BaseVehicle",{getPartById=function(p) return J("VehiclePart",{getContainerCapacity=function() return 40 end}) end,createVehicleKey=function() return J("InventoryItem") end}) end
+-- dialogs and menus
+local dialog ISModalDialog={new=function(self,x,y,w,h,t,yes,target,f) assert(yes==true and type(t)=="string") dialog={f=f,text=t,initialise=function() end,addToUIManager=function() end} return dialog end}
+local function menu() local m={options={}} m.addOption=function(s,n,t,f) assert(type(n)=="string") local o={name=n,f=f} s.options[#s.options+1]=o return o end m.addSubMenu=function(s,o,c) o.sub=c end m.setOptionChecked=function(s,o,c) o.checked=c end return m end
+ISContextMenu={getNew=function(s,p) return menu() end,get=function() return menu() end} function getMouseX() return 0 end function getMouseY() return 0 end
+local logs={} function print(...) local t=table.concat({...}," ") logs[#logs+1]=t end
+
+for _,f in ipairs({"RBT_Site","RBT_Test","RBT_Menu"}) do require("RealisticBloodTest/"..f) end local T=RealisticBloodTest print=realprint local loud=print local function quiet(f) print=function(...) logs[#logs+1]=table.concat({...}," ") end local a,b=pcall(f) print=loud return a,b end
+local function ticks(n) for i=1,n do fire("OnTick") end end
+-- an ordinary game: nothing at all
+local fine,err=quiet(function() fire("OnGameStart") ticks(300) local m=menu() fire("OnFillWorldObjectContextMenu",0,m,{},false) assert(#m.options==0,"menu") fire("OnKeyPressed",Keyboard.KEY_END) assert(not dialog and #logs==0 and empty(squares) and #zombies==0 and empty(opts),"it did something") T.build() ticks(50) assert(empty(squares),"it built") end) ok("does nothing in an ordinary game",fine,err)
+-- the challenge
+fine,err=quiet(function() fire("OnChallengeQuery") assert(#challenges==1 and challenges[1].name~="Challenge_x") CHALLENGE=true MODE=T.gameMode T.OnInitWorld() assert(SandboxVars.Zombies==6) fire("OnGameStart") assert(opts.DayNightCycle==2 and opts.ClimateCycle==2) ticks(60) assert(not dialog,"too soon") ticks(60) assert(dialog,"no question") assert(empty(squares),"built without asking") end) ok("asks before it builds",fine,err)
+fine,err=quiet(function() dialog.f(nil,{internal="NO"}) ticks(100) assert(empty(squares)) end) ok("no means no",fine,err)
+fine,err=quiet(function() dialog.f(nil,{internal="YES"}) for i=1,400 do if T.isBuilt() then break end ticks(1) end assert(T.isBuilt(),"not finished") end) ok("builds",fine,err)
+local failed="" for _,l in ipairs(logs) do if string.find(l,"FAILED",1,true) or string.find(l,"could not",1,true) then failed=failed..l.."; " end end ok("without errors",failed=="",failed)
+-- floors
+local wrong,trees=0,0 local want={asphalt="blends_street_01_8",grass="blends_natural_01_",boards="floors_interior_tilesandwood_01_42",["light-tiles"]="floors_interior_tilesandwood_01_12",["dark-tiles"]="floors_interior_tilesandwood_01_39",concrete="floors_exterior_street_01_0",carpet="floors_interior_carpet_01_11"}
+for _,p in ipairs(T.plots) do for x=p.x,p.x+11 do for y=p.y,p.y+11 do local s=squares[key(x,y,0)] if want[p.id] and string.find(s.l[1].sprite,want[p.id],1,true)~=1 then wrong=wrong+1 end if want[p.id] and p.id~="grass" and #s.l~=1 then wrong=wrong+1 end for _,o in ipairs(s.l) do if o.kind=="IsoTree" then trees=trees+1 end end end end end ok("floors as they should be",wrong==0 and trees==0,wrong,trees)
+openOut("SITE") for k,s in pairs(squares) do for i,o in ipairs(s.l) do emit("T",k,i,o.sprite) end end for _,p in ipairs(T.plots) do emit("Z",p.x+p.zombie[1],p.y+p.zombie[2],p.zombie[3]) emit("P",p.x+p.player[1],p.y+p.player[2],p.player[3]) end openOut("/dev/null")
+-- places: free tiles, five tiles apart, a floor under both
+local far="" for _,p in ipairs(T.plots) do local dx,dy=p.player[1]-p.zombie[1],p.player[2]-p.zombie[2] local d=math.sqrt(dx*dx+dy*dy) if p.open and d~=5 then far=far..p.id.." " end for _,q in ipairs({p.zombie,p.player}) do local s=squares[key(p.x+q[1],p.y+q[2],q[3])] if not s or not s.l[1] or not s.l[1].own.isFloor() then far=far..p.id.." without floor " end end end ok("zombies and marks in place",far=="",far)
+-- the standard test, twice, and its log
+fine,err=quiet(function() local where={} for n=1,2 do T.standard() assert(#zombies==#T.plots,"zombies "..#zombies) for i,z in ipairs(zombies) do local k=z.s.x.." "..z.s.y.." "..z.s.z if n==1 then where[i]=k else assert(where[i]==k,"other place") end end end for i=1,#T.plots do assert(T.nearest()==T.plots[i],"plot "..i) fire("OnKeyPressed",Keyboard.KEY_END) end assert(T.nearest()==T.plots[1],"round") end) ok("standard test: same places, End goes round",fine,err)
+fine,err=quiet(function() logs={} local w=item("Base.Shotgun") for i=1,8 do fire("OnWeaponHitCharacter",player,zombies[2],w,1) end zombies[2].s.dead=true fire("OnTick") end) loud("     "..tostring(logs[1])) ok("one line for a shot",fine and #logs==1 and string.find(logs[1],"place grass",1,true) and string.find(logs[1],"reports 8",1,true) and string.find(logs[1],"killed yes",1,true) and string.find(logs[1],"standard 2",1,true) and true or false,err)
+-- every pose and number on every plot
+local whole=T.area T.area={x1=T.x,y1=T.y,x2=T.x,y2=T.y}   -- there are no bodies here, so the field need not be searched 240 times
+fine,err=quiet(function() for _,p in ipairs(T.plots) do for _,pose in ipairs(T.POSES) do for _,n in ipairs({1,5,10,30}) do T.clear() local made=T.spawn(p,pose.id,n) assert(made==n or p.id=="upstairs",p.id.." "..pose.id.." "..n.." made "..made) local seen={} for _,z in ipairs(zombies) do local x,y=floor(z.s.x),floor(z.s.y) local k=x.." "..y assert(not seen[k],"two on one tile, "..p.id.." "..n) seen[k]=true assert(T.plotAt(x,y)==p,"outside "..p.id.." "..n) end end end end ticks(120) T.clear() assert(#zombies==0) end) ok("every pose and number on every plot",fine,err) T.area=whole
+-- every entry of the menu
+local used=0 fine,err=quiet(function() local function use(m) for _,o in ipairs(m.options) do if o.sub then use(o.sub) else used=used+1 o.f() ticks(2) end end end local m=menu() fire("OnFillWorldObjectContextMenu",0,m,{},false) use(m) m=menu() fire("OnFillWorldObjectContextMenu",0,m,{},false) use(m) fire("OnKeyPressed",Keyboard.KEY_HOME) end) ok("every entry of the menu",fine and used>70,used,err)
+bodies[1]={x=7730,y=10302,z=0,o=J("IsoDeadBody")} fine,err=quiet(function() T.clear() assert(#bodies==0) end) ok("takes bodies away",fine,err)
+fine,err=quiet(function() dialog=nil fire("OnGameStart") ticks(200) assert(not dialog,"asked again") end) ok("a loaded game is not asked again",fine,err)
+loud(bad==0 and "ok   all of the test ground" or "FAIL "..bad)
