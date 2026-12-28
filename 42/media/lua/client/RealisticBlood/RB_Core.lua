@@ -198,8 +198,12 @@ function RB.drySpeed() return optDry:getValue() end
 -- It is also put back whenever the game is paused or saved from Lua. The player's own value is kept
 -- in the save's mod data meanwhile, so it survives even a crash or a closed window mid-fight.
 
+-- One splash on walls does not ask for the option: a blow that wounds but does not kill (IsoGameCharacter.hitConsequences) looks at a property of the weapon instead. That one is
+-- taken away together with the option and given back with it. It is not written into saves. What was on the map before is never touched.
+
 local vanillaLevel = nil
 local hideFor = 0
+local weapons = {}         -- those whose property was taken away
 
 local function bloodOption() return getSandboxOptions():getOptionByName("BloodLevel") end
 local function saved() return ModData.getOrCreate("RealisticBlood") end
@@ -215,7 +219,18 @@ local function lowerVanilla()
     end
 end
 
+-- To be called before the game deals with a blow.
+function RB.quietWeapon(weapon)
+    if not weapon or not RB.enabled() or not optVanilla:getValue() or not instanceof(weapon, "HandWeapon") or not weapon:isSplatBloodOnNoDeath() then return end
+    weapon:setSplatBloodOnNoDeath(false)
+    weapons[#weapons + 1] = weapon
+end
+
 function RB.restoreVanilla()
+    for i = #weapons, 1, -1 do
+        weapons[i]:setSplatBloodOnNoDeath(true)
+        weapons[i] = nil
+    end
     if not vanillaLevel then return end
     bloodOption():setValue(vanillaLevel)
     vanillaLevel = nil
@@ -238,6 +253,10 @@ function RB.hideVanilla(seconds)
 end
 
 function RB.updateVanilla(dt)
+    -- the blood of somebody who is run over comes before any event tells of it
+    local player = getPlayer()
+    local vehicle = player and player:getVehicle()
+    if vehicle and math.abs(vehicle:getCurrentSpeedKmHour()) > 4 then RB.hideVanilla(3) end
     if hideFor <= 0 then return end
     hideFor = hideFor - dt
     if hideFor <= 0 or not RB.enabled() or not optVanilla:getValue() then

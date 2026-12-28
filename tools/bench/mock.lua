@@ -165,7 +165,7 @@ function getSpecificPlayer(i) return i==0 and Player or nil end
 FPS=60 function getAverageFPS() return FPS end
 function getCPUTime() return 2 end function getGPUTime() return 3 end UIFont={Small=1} function getTextManager() return {DrawString=function() end} end
 function getNumActivePlayers() return 1 end
-function weapon(cat,dmg,ranged,falloff) return {getFullType=function() return 'Base.'..(ranged and (falloff and 'Shotgun' or 'Pistol') or cat) end,getProjectileCount=function() return falloff and 9 or 1 end,isRanged=function() return ranged==true end,isRangeFalloff=function() return falloff==true end,
+function weapon(cat,dmg,ranged,falloff) return {class='HandWeapon',splat=true,isSplatBloodOnNoDeath=function(s) return s.splat end,setSplatBloodOnNoDeath=function(s,v) s.splat=v end,getFullType=function() return 'Base.'..(ranged and (falloff and 'Shotgun' or 'Pistol') or cat) end,getProjectileCount=function() return falloff and 9 or 1 end,isRanged=function() return ranged==true end,isRangeFalloff=function() return falloff==true end,
  getProjectileCount=function() return falloff and 9 or 1 end,getMaxDamage=function() return dmg end,isOfWeaponCategory=function(_,c) assert(c) return c==cat end} end
 -- drawing
 Draws=0 Record=false
