@@ -41,7 +41,10 @@ else
 fi
 if (( ${#changes} > MAX_LIST )); then changes="${changes:0:MAX_LIST}…"; fi
 
+# Своё сообщение к версии, если есть release_notes/<версия>.txt, идёт в начале.
 caption="Realistic Blood $version"
+note="release_notes/$version.txt"
+if [[ -s "$note" ]]; then caption="$(tr -d '\r' < "$note")"$'\n\n'"$caption"; fi
 if [[ -n "$changes" ]]; then caption+=$'\n\nИзменения:\n'"$changes"; fi
 
 work="$(mktemp -d)"

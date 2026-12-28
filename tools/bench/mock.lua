@@ -79,7 +79,7 @@ local cell={getGridSquare=function(_,x,y,z)
   if World.unloaded and World.unloaded(x,y) then return nil end
   assert(x==floor(x) and y==floor(y) and z==floor(z),"non-integer square")
   local kk=k(x,y,z) local s=squares[kk]
-  if not s then s=setmetatable({x=x,y=y,z=z,k=kk,solid=(z==0 and not World.holes[kk])},Sq) squares[kk]=s end
+  if not s then s=setmetatable({x=x,y=y,z=z,k=kk,solid=((z==0 or World.upper and z==1) and not World.holes[kk])},Sq) squares[kk]=s end
   return s end}
 function cell:gridSquareIsSnow() return World.snow end
 function getCell() return cell end
