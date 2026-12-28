@@ -590,10 +590,11 @@ local function drawThread(t, pi)
     local slowed = exp(-SLOWING * age)
     local far = t.push * (1 - slowed)
     local drop = FALL * age * age * 192
+    if t.low then drop = min(drop, max(0, t.z - t.home.z) * 192) end
     local c, s = cos(t.angle), sin(t.angle)
     -- pixels a second along the way it was thrown, and down
     local along = t.push * SLOWING * slowed + 40
-    local angle = atan2(s * along + 2 * FALL * age * 192 * 0.6, c * along)
+    local angle = t.low and t.angle or atan2(s * along + 2 * FALL * age * 192 * 0.6, c * along)
     local half = t.length / 2
     -- its rear end starts in the wound
     local c2, s2 = cos(angle), sin(angle)
@@ -667,7 +668,8 @@ function Render.hits()
                 renderIsoCircle(h.x + h.dx * far, h.y + h.dy * far, h.z - FALL * t * t, 0.02, 6, 2, 0, 1, 1, 1)
             end
             renderIsoCircle(h.x + h.dx * h.reach, h.y + h.dy * h.reach, h.floor, 0.12, 14, 2, 0, 1, 0, 1)
-            renderIsoCircle(h.x + h.dx * 0.55, h.y + h.dy * 0.55, h.floor, 0.12, 14, 2, 0, 1, 0, 1)
+            local near = h.low and 0.1 or 0.55
+            renderIsoCircle(h.x + h.dx * near, h.y + h.dy * near, h.floor, 0.12, 14, 2, 0, 1, 0, 1)
         end
     end
 end

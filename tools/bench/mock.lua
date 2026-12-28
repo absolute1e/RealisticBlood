@@ -123,9 +123,26 @@ function Chr:getStaticMovingObjectIndex() return self.gone and -1 or 0 end
 function Chr:getSquare() if self.gone then return nil end return cell:getGridSquare(floor(self.x),floor(self.y),floor(self.z)) end
 function Chr:getModData() self.md=self.md or {} return self.md end
 function Chr:hasAnimationPlayer() return self.noModel~=true end
--- horizontal place of the bones: lean = how far the head is ahead of the feet
-function Chr:bonePos(b) local part=({[6]=1,[4]=.75,[3]=.55,[21]=.25})[b] assert(part,"bone "..tostring(b)) local d=(self.floor and (self.front and .66 or -.66) or (self.lean or 0))*part local a=self.angle return self.x+math.cos(a)*d,self.y+math.sin(a)*d end
+-- A skeleton in space. The lengths are not those the mod assumes. tilt: how far each part of the spine leans, forward is positive, 0 is upright.
+SIZE=1 local LEN={spine=.11,chest=.15,neck=.25,head=.09,mid=.1,thigh=.43,calf=.43}
+POSES={stands={hip=.92,tilt={0,.05,.1,.05},leg={{.1,-.1},{-.1,-.3}}},leans={hip=.88,tilt={.5,.75,.95,.9},leg={{.3,-.2},{-.2,-.5}}},bowed={hip=.86,tilt={.55,.9,1.35,1.95},leg={{.35,-.25},{.1,-.4}}},
+ back_leaning={hip=.88,tilt={-.4,-.6,-.7,-.6},leg={{.3,0},{.1,-.3}}},kneels={hip=.5,tilt={.3,.5,.6,.5},leg={{.1,-1.5},{.2,-1.5}}},sits={hip=.12,tilt={-.1,.05,.2,.2},leg={{1.5,1.55},{1.4,1.6}}},
+ crawls={hip=.14,tilt={1.35,1.25,1.15,1.0},leg={{-1.5,-1.5},{-1.45,-1.55}}},falling={hip=.70,tilt={-.7,-.9,-1.0,-.8},leg={{1.0,-.3},{.9,-.2}}},dropping={hip=.35,tilt={-.8,-1.0,-1.1,-1.0},leg={{1.2,.2},{1.1,.1}}},
+ back={hip=.09,tilt={-1.57,-1.57,-1.57,-1.57},leg={{1.57,1.57},{1.5,1.6}}},front={hip=.09,tilt={1.57,1.57,1.57,1.57},leg={{-1.57,-1.57},{-1.5,-1.6}}}}
+function Chr:pose3() if self.pose then return POSES[self.pose] end if self.floor then return self.front and POSES.front or POSES.back end if self.crawl then return POSES.crawls end
+ local l=self.lean or 0 if l==0 then return POSES.stands end return l>0 and POSES.leans or POSES.back_leaning end
+-- place of a bone: tiles on the map, and tiles above the floor
+function Chr:bone3(b) local p=self:pose3() local f,s,h=0,0,p.hip local a=self.angle local n=self.size or SIZE
+ local function out() f,s=f*n,s*n return self.x+math.cos(a)*f-math.sin(a)*s,self.y+math.sin(a)*f+math.cos(a)*s,h*n end
+ if b==2 then return out() end
+ if b>=20 then local L=b<24 local leg=p.leg[L and 1 or 2] s=L and -.1 or .1 local k=(b-20)%4 if k>=1 then f,h=f+math.sin(leg[1])*LEN.thigh,h-math.cos(leg[1])*LEN.thigh end if k>=2 then f,h=f+math.sin(leg[2])*LEN.calf,h-math.cos(leg[2])*LEN.calf end h=math.max(.04,h) return out() end
+ local names={"spine","chest","neck","head","mid"} local last=b>=8 and 3 or b-2 for i=1,last do local t=p.tilt[math.min(i,4)] f,h=f+math.sin(t)*LEN[names[i]],h+math.cos(t)*LEN[names[i]] end
+ if b>=8 then local L=b<13 s=L and -.19 or .19 h=math.max(.05,h-.03) if b==9 or b==15 then f=f+.12 h=math.max(.05,h-.23) end end return out() end
+function Chr:bonePos(b) local x,y=self:bone3(b) return x,y end
 function Chr:DoSwingCollisionBoneCheck(z,b,r) BoneAsks=(BoneAsks or 0)+1 if z.badBones then error("no such bone") end local x,y=z:bonePos(b) return (x-self.x)^2+(y-self.y)^2<r*r end
+function Chr:setX(v) self.x=v return v end function Chr:setY(v) self.y=v return v end
+function Chr:isRagdollSimulationActive() return self.ragdoll==true end function Chr:isKnockedDown() return self.knocked==true end function Chr:isGettingUp() return self.rising==true end
+function Chr:getCurrentStateName() return self.floor and not self.ragdoll and not self.knocked and "ZombieOnGroundState" or "ZombieIdleState" end function Chr:isSitAgainstWall() return self.sit==true end function Chr:getVariableBoolean(n) assert(n=="onknees") return self.knees==true end
 function Chr:getVehicle() return self.vehicle end
 function Chr:getPlayerNum() return 0 end function Chr:isLocalPlayer() return true end
 function Chr:addBlood(p,a,b,c) assert(p) self.blood=(self.blood or 0)+1 self.parts=(self.parts or '')..p..' ' end
@@ -188,3 +205,6 @@ function hit(p,z,w) fire("OnWeaponSwing",p,w) fire("OnWeaponHitCharacter",p,z,w,
 function clear() World.walls={} World.tables={} World.mat={} World.defaultMat='Ceramic' World.solidObj={} World.trees={} World.fence={} World.edges={} World.roof=nil World.unloaded=nil World.vehicles={} World.snow=false World.cut=0 World.stains={} World.wallstains={} World.holes={} World.water={} World.stairs={} World.raining=false World.visible=true Actors={} squares={} fire("OnMainMenuEnter") fire("OnGameStart") end
 function ALL(w) local t={} RB=RB or RealisticBlood if not RB then return t end RB.Store.each(w=="p",function(m) if w=="p" or (w=="f")==(m.axis~=nil) then t[#t+1]=m end end) return t end
 function PART(k) local t={} for _,p in ipairs(RealisticBlood.Drops.air()) do if p.kind==k then t[#t+1]=p end end return t end
+
+do local fake=nil function getFakeAttacker() if not fake then fake=newChr("IsoZombie",0,0,0) end return fake end end
+if not isoToScreenX then function isoToScreenX(p,x,y,z) return (x-y)*64 end function isoToScreenY(p,x,y,z) return (x+y)*32-z*192 end end

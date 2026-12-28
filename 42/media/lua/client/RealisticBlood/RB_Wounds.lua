@@ -1,16 +1,17 @@
 -- What a hit does: which way the blood goes, open wounds that keep bleeding, and the puddle that runs out of a
 -- body depending on how it died.
 require "RealisticBlood/RB_Effects"
+require "RealisticBlood/RB_Body"
 
 local RB = RealisticBlood
+local Body = RB.Body
 local Wounds = {}
 RB.Wounds = Wounds
 
 local floor, sin, cos, atan2, exp, min, max =
     math.floor, math.sin, math.cos, math.atan2, math.exp, math.min, math.max
 
-local ZONE_HEIGHT = { head = 0.66, chest = 0.5, belly = 0.4, legs = 0.2 }
--- Distance from the middle of a lying body towards its head.
+-- Distance from the middle of a corpse towards its head.
 local ZONE_ALONG = { head = 0.62, chest = 0.3, belly = 0.08, legs = -0.4 }
 
 -- flow: blood per second right after the hit. fade: seconds until it drops to about a third.
@@ -54,7 +55,22 @@ end
 
 local function contains(text, part) return string.find(text, part, 1, true) ~= nil end
 
-local function hitZone(kind, target, reaction, lying)
+-- For everything but the place of the wound a hit belongs to one of four zones.
+local ZONE = { head = "head", neck = "head", chest = "chest", arm = "chest", belly = "belly", legs = "legs" }
+
+-- The part of the body that was hit, and its side ("L", "R" or nil). "aim": the game does not say, it is what the attacker aims at.
+local function hitPart(kind, target, reaction, lying)
+    if kind == "bullet" or kind == "shotgun" then
+        local shot = target:getHitReaction() or ""
+        local last = string.sub(shot, -1)
+        local side = (last == "L" or last == "R") and last or nil
+        if contains(shot, "Head") then return "head" end
+        if contains(shot, "Leg") then return "legs", side end
+        if contains(shot, "Belly") then return "belly" end
+        if contains(shot, "Shoulder") then return "arm", side end
+        if contains(shot, "Chest") then return "chest" end
+        return "aim"
+    end
     if lying then
         if instanceof(target, "IsoZombie") then
             if target:getHitHeadWhileOnFloor() > 0 then return "head" end
@@ -62,19 +78,12 @@ local function hitZone(kind, target, reaction, lying)
         end
         return "chest"
     end
-    if kind == "bullet" or kind == "shotgun" then
-        local shot = target:getHitReaction() or ""
-        if contains(shot, "Head") then return "head" end
-        if contains(shot, "Leg") then return "legs" end
-        if contains(shot, "Belly") then return "belly" end
-        return "chest"
-    end
     if contains(reaction, "KnifeDeath") then return "head" end
     if kind == "stab" then
         local r = RB.rnd(0, 1)
         return r < 0.25 and "head" or r < 0.7 and "chest" or "belly"
     end
-    if kind == "slash" then return RB.chance(0.5) and "head" or "chest" end
+    if kind == "slash" then return RB.chance(0.5) and (RB.chance(0.4) and "neck" or "head") or "chest" end
     return "head"
 end
 
@@ -96,87 +105,33 @@ end
 
 ---------------------------------------------------------------- where a wound is
 
-local function isLying(chr)
-    if chr:isOnFloor() then return true end
-    return instanceof(chr, "IsoZombie") and chr:isCrawling()
-end
+local isLying = Body.isLow
 
 local function lyingPoint(x, y, angle, onFront, zone)
     local along = ZONE_ALONG[zone] * (onFront and 1 or -1)
     return x + cos(angle) * along, y + sin(angle) * along
 end
 
--- Where a part of the body really is, not where it would be if the character stood upright: a running zombie leans far forward.
--- The game does not give the place of a bone away, but it answers whether one is nearer to a character than some distance.
--- Asked a few times about the character itself, that tells how far the part is from the spot between its feet. The numbers are those
--- of the skeleton of people and zombies (SkeletonBone); animals have others.
-local BONE = { head = 6, chest = 4, belly = 3, legs = 21 }
-local FARTHEST = 1.7
-local canAsk = true
-
-local function ask(chr, other, bone, distance) return chr:DoSwingCollisionBoneCheck(other, bone, distance) end
-
-local function offset(chr, zone)
-    if not canAsk or chr:isAnimal() or not chr:hasAnimationPlayer() then return nil end
-    local ok, inside = pcall(ask, chr, chr, BONE[zone], FARTHEST)
-    if not ok then
-        canAsk = false      -- another version of the game: go by the pose alone
-        return nil
-    end
-    if not inside then return nil end
-    local low, high = 0, FARTHEST
-    for _ = 1, 7 do
-        local middle = (low + high) / 2
-        if ask(chr, chr, BONE[zone], middle) then high = middle else low = middle end
-    end
-    return (low + high) / 2
+-- An open wound stays on the body: its place is kept as seen from the body. The bones are asked again only when the body goes down or gets up.
+local function fasten(w, p, out)
+    local chr = w.chr
+    local a = chr:getAnimAngleRadians()
+    local dx, dy = p.x - chr:getX(), p.y - chr:getY()
+    if not p.low then dx, dy = dx + cos(a + w.side) * out, dy + sin(a + w.side) * out end
+    w.ahead, w.aside, w.up, w.low = dx * cos(a) + dy * sin(a), dy * cos(a) - dx * sin(a), p.z - chr:getZ(), isLying(chr)
 end
 
--- The point of a wound. from: who dealt it, to find out whether the body leans forward or back; may be nil.
-local function bodyPoint(chr, zone, from)
-    local x, y, z = chr:getX(), chr:getY(), chr:getZ()
-    local lying = isLying(chr)
-    local angle = chr:getAnimAngleRadians()
-    local height = ZONE_HEIGHT[zone] * (chr:isAnimal() and 0.6 or 1)
-    local d = offset(chr, zone)
-    if not d then
-        if lying then
-            x, y = lyingPoint(x, y, angle, chr:isFallOnFront(), zone)
-            return x, y, z + 0.1
-        end
-        return x, y, z + height
-    end
-    local way = 1
-    if lying and not chr:isFallOnFront() then way = -1 end
-    local fx, fy = cos(angle) * d, sin(angle) * d
-    if from and from ~= chr and d > 0.12 then
-        -- of the two places in question, ahead and behind, the one that is as far from the other as the bone is
-        local ax, ay = from:getX() - x, from:getY() - y
-        local ahead = math.sqrt((ax - fx) * (ax - fx) + (ay - fy) * (ay - fy))
-        local behind = math.sqrt((ax + fx) * (ax + fx) + (ay + fy) * (ay + fy))
-        if math.abs(ahead - behind) > 0.1 then
-            local near = ask(from, chr, BONE[zone], (ahead + behind) / 2)
-            if near == (ahead < behind) then way = 1 else way = -1 end
-        end
-    end
-    if lying then return x + fx * way, y + fy * way, z + 0.1 end
-    -- The further out it is, the lower: the body is tilted and the knees are bent.
-    local tilt = min(1, d / (height * 2.45))
-    return x + fx * way, y + fy * way, z + max(0.08, height * (1 - 1.5 * tilt * tilt))
-end
-Wounds.bodyPoint = bodyPoint
-
--- Point of an open wound, on the side of the body it was made. side: its angle relative to where the body faces.
-local function woundPoint(chr, zone, side)
-    local x, y, z = bodyPoint(chr, zone, nil)
-    if isLying(chr) then return x, y, z end
-    local a = chr:getAnimAngleRadians() + side
-    return x + cos(a) * 0.14, y + sin(a) * 0.14, z
+local function woundPoint(w)
+    local chr = w.chr
+    if isLying(chr) ~= w.low then fasten(w, Body.point(chr, w.part, w.hand, nil), 0.14) end
+    local a = chr:getAnimAngleRadians()
+    local c, s = cos(a), sin(a)
+    return chr:getX() + c * w.ahead - s * w.aside, chr:getY() + s * w.ahead + c * w.aside, chr:getZ() + w.up
 end
 
 ---------------------------------------------------------------- open wounds
 
-local function openWound(chr, kind, zone, fx, fy, scale)
+local function openWound(chr, kind, h, scale)
     local bleed = BLEED[kind]
     if not bleed then return end
     local onBody, oldest = 0, nil
@@ -190,10 +145,12 @@ local function openWound(chr, kind, zone, fx, fy, scale)
     elseif #wounds >= MAX_WOUNDS then table.remove(wounds, 1) end
     -- Bullets leave on the far side, blades open the near side.
     local out = (kind == "bullet" or kind == "shotgun") and 1 or -1
-    wounds[#wounds + 1] = {
-        chr = chr, zone = zone, side = atan2(fy * out, fx * out) - chr:getAnimAngleRadians(),
+    local w = {
+        chr = chr, part = h.at.part, hand = h.hand, side = atan2(h.fy * out, h.fx * out) - chr:getAnimAngleRadians(),
         flow = bleed.flow * scale, fade = bleed.fade, drip = bleed.drip, age = 0, owed = 0,
     }
+    fasten(w, h.at, 0.14)
+    wounds[#wounds + 1] = w
 end
 
 local DROP_VOLUME = 0.17
@@ -226,7 +183,7 @@ local function updateWound(w, dt)
     local pulse = rate > 0.5 and (0.6 + 0.8 * max(0, sin(w.age * 7.5))) or 1
     w.owed = w.owed + max(rate * pulse, 0.07) * dt * RB.flowAmount()
     if w.owed < DROP_VOLUME then return true end
-    local x, y, z = woundPoint(chr, w.zone, w.side)
+    local x, y, z = woundPoint(w)
     local a = chr:getAnimAngleRadians() + w.side
     if isLying(chr) then
         RB.Drops.mark(x + RB.bell() * 0.3, y + RB.bell() * 0.3, floor(z), RB.rnd(0.6, 1))
@@ -282,12 +239,27 @@ local function sameBlow(target)
     return nil
 end
 
+local AT = { "x", "y", "z", "part", "pose", "bone", "why", "ragdoll", "low" }
+
+-- Finds the place of the wound in the moment of the hit.
+local function locate(h)
+    local p = Body.point(h.target, h.part, h.hand, h.attacker)
+    h.at = h.at or {}
+    for i = 1, #AT do h.at[AT[i]] = p[AT[i]] end
+    h.part, h.zone = p.part, ZONE[p.part]
+    if RB.debug() then
+        print(string.format("[RB] WOUND %s: %s%s | body %s | ragdoll %s | %.2f levels above the floor | %s", h.kind, p.part, h.hand and " " .. h.hand or "", p.pose,
+            p.ragdoll and "yes" or "no", p.z - h.target:getZ(), p.bone and "bone " .. p.bone or "by the pose, " .. (p.why or "?")) .. " | bones" .. Body.lengths())
+    end
+end
+
 local function answer(h, share)
-    local target, kind, zone = h.target, h.kind, h.zone
-    local x, y, z = bodyPoint(target, zone, h.attacker)
+    local target, kind, zone, at = h.target, h.kind, h.zone, h.at
+    local x, y, z = at.x, at.y, at.z
     local tile = RB.tile(floor(target:getX()), floor(target:getY()), floor(target:getZ() + 0.01))
     local dx, dy, up0, up1, side = momentum(kind, h.reaction, h.fx, h.fy)
-    if h.lying then up0, up1 = 0.1, 0.7 end
+    -- Shot or struck from above: at the floor the blood goes along it.
+    if at.low then up0, up1 = 0, 0.22 end
     -- how much of a shotgun's load hit: a few pellets from afar, most of them from close by
     h.near = 0
     if kind == "shotgun" then
@@ -298,11 +270,12 @@ local function answer(h, share)
     RB.Drops.source = target
     RB.Effects.hit(kind == "stomp" and "blunt" or kind, x, y, z, dx, dy, up0, up1, h)
     RB.Drops.source = nil
-    openWound(target, kind, zone, h.fx, h.fy, zone == "head" and 1.2 or 1)
+    openWound(target, kind, h, zone == "head" and 1.2 or 1)
     target:playBloodSplatterSound()
 end
 
 function Wounds.answerHits()
+    Body.asked = 0
     if waitingHits == 0 then return end
     local n = waitingHits
     waitingHits = 0
@@ -329,7 +302,10 @@ function Wounds.onHit(attacker, target, weapon)
     local h = sameBlow(target)
     if h then
         h.count = h.count + 1
-        if h.zone ~= "head" and hitZone(h.kind, target, h.reaction, h.lying) == "head" then h.zone = "head" end
+        if h.zone ~= "head" and hitPart(h.kind, target, h.reaction, h.lying) == "head" then
+            h.part, h.hand = "head", nil
+            locate(h)
+        end
         return
     end
     local kind = weaponKind(attacker, weapon)
@@ -342,7 +318,8 @@ function Wounds.onHit(attacker, target, weapon)
     end
     local reaction = attacker:getVariableString("ZombieHitReaction") or ""
     local lying = isLying(target)
-    local zone = hitZone(kind, target, reaction, lying)
+    local part, hand = hitPart(kind, target, reaction, lying)
+    local zone = ZONE[part] or "chest"
     local power = 1
     if kind ~= "stomp" and not weapon:isRanged() then power = 0.8 + min(weapon:getMaxDamage(), 3) * 0.2 end
     if attacker:isCriticalHit() then power = power * 1.15 end
@@ -354,10 +331,12 @@ function Wounds.onHit(attacker, target, weapon)
             h = {}
             pending[waitingHits] = h
         end
-        h.target, h.kind, h.zone, h.reaction, h.lying, h.power = target, kind, zone, reaction, lying, power
+        h.target, h.kind, h.part, h.hand, h.reaction, h.lying, h.power = target, kind, part, hand, reaction, lying, power
         h.attacker = attacker
         h.fx, h.fy, h.distance, h.count, h.pellets = fx, fy, distance, 1, weapon:getProjectileCount()
         h.weapon = RB.Meter.on and weapon:getFullType() or nil
+        locate(h)
+        zone = h.zone
     end
     if instanceof(target, "IsoZombie") then
         local dx, dy = momentum(kind, reaction, fx, fy)
@@ -462,12 +441,13 @@ function Wounds.onDeath(zombie)
     RB.Drops.source = zombie
     local tile = RB.tile(floor(zombie:getX()), floor(zombie:getY()), floor(zombie:getZ() + 0.01))
     if death.cause == "crushed" then
-        local x, y, z = bodyPoint(zombie, "head", nil)
-        RB.Effects.crush(tile, x, y, z, death.dx, death.dy, death.lying)
+        local p = Body.point(zombie, "head", nil, nil)
+        RB.Effects.crush(tile, p.x, p.y, p.z, death.dx, death.dy, p.low)
     elseif death.cause == "vehicle" then
         RB.Effects.run(tile, zombie:getX(), zombie:getY(), zombie:getZ() + 0.35, death.dx, death.dy)
     elseif death.cause == "blast" then
-        RB.Effects.hit("blast", zombie:getX(), zombie:getY(), zombie:getZ() + 0.4, death.dx, death.dy, 0, 0.8, { zone = "chest", power = 1, tile = tile, chr = zombie })
+        local p = Body.point(zombie, "chest", nil, nil)
+        RB.Effects.hit("blast", p.x, p.y, p.z, death.dx, death.dy, 0, 0.8, { zone = "chest", power = 1, tile = tile, chr = zombie })
     end
     RB.Drops.source = nil
     death.at = RB.now
@@ -539,4 +519,5 @@ function Wounds.reset()
     wounds, lastHits, waiting, blasts = {}, {}, {}, {}
     waitingHits = 0
     tidyTimer = 0
+    Body.reset()
 end

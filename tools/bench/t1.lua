@@ -1,0 +1,10 @@
+local R=RealisticBlood setTick(1/60) local W=weapon("none",2,true,true)
+local function cost(pose,flags,targets,n) seed(3) clear() run(.1) local zs={} for i=1,targets do local z=newChr("IsoZombie",100+i*.7,100.5,i) z.pose=pose for k,v in pairs(flags) do z[k]=v end z.reaction="ShotHeadFwd" zs[i]=z end Player.x=103 Player.y=103
+ for k=1,300 do R.Body.asked=0 for i=1,targets do R.Body.point(zs[i],"head",nil,Player) end end local t=clockMs and clockMs() or getTimestampMs() for k=1,n do R.Body.asked=0 for i=1,targets do R.Body.point(zs[i],"head",nil,Player) end end local e=(clockMs and clockMs() or getTimestampMs())-t
+ R.Body.asked=0 BoneAsks=0 local guess=0 for i=1,targets do if not R.Body.point(zs[i],"head",nil,Player).bone then guess=guess+1 end end print(pose,targets.." targets","questions",BoneAsks,"by pose",guess,string.format("%.3f ms",e/n)) end
+cost("stands",{},1,2000) cost("falling",{ragdoll=true},1,2000) cost("back",{floor=true},1,2000) cost("stands",{},6,500) cost("falling",{ragdoll=true},6,500) cost("stands",{},15,200)
+do local z=newChr("IsoZombie",100,100.5,1) z.pose="stands" local g=getFakeAttacker() local h=g.DoSwingCollisionBoneCheck local s=0 for i=1,60000 do g:DoSwingCollisionBoneCheck(z,2+i%5,200) end local t=getTimestampMs() for i=1,72000 do g:DoSwingCollisionBoneCheck(z,2+i%5,200) end print("the bench's own part of 72 questions",(getTimestampMs()-t)/1000) 
+-- the same with a bone that costs nothing, like the game's own
+local m=getmetatable(z).__index local bp=m.bonePos local cache={} m.bonePos=function(c,b) local k=cache[c] if not k then k={} cache[c]=k end local v=k[b] if not v then local x,y=bp(c,b) v={x,y} k[b]=v end return v[1],v[2] end
+print("without the bench's part:") cost("stands",{},1,3000) cost("falling",{ragdoll=true},1,2000) cost("stands",{},6,500)
+for i=1,6 do local z=newChr("IsoZombie",100,100.5,i) z.floor=true R.Body.asked=0 R.Body.point(z,"head",nil,Player) end print("lengths known:") cost("stands",{},1,3000) cost("falling",{ragdoll=true},1,2000) cost("stands",{},6,500) end

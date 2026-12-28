@@ -50,6 +50,9 @@ end
 ---------------------------------------------------------------- threads
 
 -- (wx, wy, wz): direction it shoots in, in the world (tiles and levels). length: in heads.
+-- Threads and drops of a wound at the floor stay low.
+local low = false
+
 local function thread(x, y, z, wx, wy, wz, length, long, delay)
     if left <= 0 then return end
     local p = Drops.particle("thread")
@@ -62,7 +65,7 @@ local function thread(x, y, z, wx, wy, wz, length, long, delay)
     p.x, p.y, p.z, p.angle, p.length, p.long, p.sheet = x, y, z, atan2(sy, sx), length * HEAD * (0.72 + 0.28 * seen), long, s
     p.look, p.flip, p.wide, p.dark = Shapes.pick(s), RB.chance(0.5) and 1 or -1, RB.rnd(0.9, 1.25), RB.rnd(0.8, 1.15)
     p.born, p.life, p.push = RB.now + (delay or 0) + RB.rnd(0, 0.03), RB.rnd(0.54, 0.62), (long and RB.rnd(44, 62) or RB.rnd(26, 56)) * (0.4 + 0.6 * RB.force()) * (0.45 + 0.55 * seen)
-    p.home = home
+    p.home, p.low = home, low
 end
 
 -- n threads around a direction: side and up are the half angles of the fan. Of these, longs are long ones.
@@ -115,6 +118,8 @@ local RAYS = 5       -- in one frame
 local jobs, spareJobs = {}, {}
 
 local function comeDown(x, y, z, dx, dy, reach, thick, thin, specks, spread, walls, size, chr, behind)
+    -- at the floor it starts right at the wound and lies partly around it
+    local ground = low
     local blood = RB.limits().blood * RB.amount()
     local j = spareJobs[#spareJobs] or {}
     spareJobs[#spareJobs] = nil
@@ -124,7 +129,7 @@ local function comeDown(x, y, z, dx, dy, reach, thick, thin, specks, spread, wal
     j.thick, j.thin, j.specks = whole(thick * blood), whole(thin * blood), whole(specks * blood)
     if j.thick + j.thin + j.specks == 0 then j.thin = 1 end
     j.walls = max(1, whole(walls * blood))
-    j.spread, j.size, j.chr, j.behind = spread, size, chr, behind or 0
+    j.spread, j.size, j.chr, j.behind, j.ground = spread, size, chr, behind or 0, ground
     j.i, j.n = 0, max(j.walls, j.thick + j.thin + j.specks)
     jobs[#jobs + 1] = j
 end
@@ -134,6 +139,7 @@ local function ray(j)
     local i, thick, thin, walls, size, reach, behind, home = j.i, j.thick, j.thin, j.walls, j.size, j.reach, j.behind, j.home
     local kind = i <= thick and 1 or i <= thick + thin and 2 or i <= thick + thin + j.specks and 3 or 0
     local a = j.base + RB.bell() * j.spread * 1.5
+    if j.ground and kind == 3 and i % 2 == 0 then a = RB.rnd(-PI, PI) end
     local ax, ay = cos(a), sin(a)
     local v = reach / j.fall
     -- what stands in the way
@@ -150,16 +156,28 @@ local function ray(j)
         if walls > 1 then Faces.speck(probe, RB.rnd(0.4, 0.6) * size, RB.bell() * 0.35, RB.bell() * 0.14, nil, max(RB.now, j.at + RB.rnd(0.3, 0.42))) end
     end
     if kind == 0 then return end
+    if j.ground and kind < 3 and RB.chance(0.4) then
+        -- two short splashes beside the wound instead of a long one ahead
+        for _ = 1, 2 do
+            local b = j.base + RB.rnd(-2.6, 2.6)
+            local far = RB.rnd(0.22, 0.42)
+            if Path.free(home, j.x, j.y, j.z, cos(b), sin(b), far) >= far then Drops.splash(j.x + cos(b) * far, j.y + sin(b) * far, home.z, cos(b), sin(b)) end
+        end
+        return
+    end
     -- how far away the middle of this part comes down
     local from, to
     if kind == 1 then from, to = 0.55 + FAN / 2, max(0.6 + FAN / 2, reach * 0.62)
     elseif kind == 2 then from, to = 0.8 + FAN / 2, max(0.9 + FAN / 2, reach - FAN * 0.35)
     else from, to = 0.5, max(0.7, reach * 0.8) end
+    if j.ground then
+        if kind == 3 then from, to = 0.12, max(0.3, reach * (i % 2 == 0 and 0.35 or 0.7)) else from, to = FAN / 2 - 0.12, max(FAN / 2, reach - FAN / 2) end
+    end
     local at = RB.rnd(0, 1)
     if kind < 3 then at = min(1, ((i - (kind == 2 and thick or 0)) - at) / (kind == 1 and thick or thin)) end
     at = from + (to - from) * at + behind
     if at > way - 0.2 then at = way - RB.rnd(0.2, 0.5) end
-    if at <= 0.3 then return end
+    if at <= (j.ground and 0.08 or 0.3) then return end
     local born = max(RB.now, j.at + j.fall * RB.rnd(0.85, 1.12))
     local px, py = j.x + ax * at, j.y + ay * at
     if kind == 3 then Drops.speck(px, py, home.z, ax, ay, born)
@@ -187,61 +205,65 @@ function Effects.reset() jobs, Effects.shown = {}, {} end
 -- For the debug option: where the last hits came from and went to.
 Effects.shown = {}
 
-local function remember(x, y, z, dx, dy, reach)
+local function remember(x, y, z, dx, dy, reach, at)
     if not RB.debug() then return end
     local list = Effects.shown
     if #list >= 6 then table.remove(list, 1) end
-    list[#list + 1] = { x = x, y = y, z = z, dx = dx, dy = dy, reach = reach, floor = home.z, at = RB.now }
+    list[#list + 1] = { x = x, y = y, z = z, dx = dx, dy = dy, reach = reach, floor = home.z, at = RB.now, low = low, name = at and at.part .. ": " .. (at.bone or "by pose") .. ", " .. at.pose or nil }
 end
 
 -- A blow or shot through the point (x, y, z). (dx, dy): the way the blood goes. up0, up1: its upward speed.
 -- o: chr, tile (where chr stands), share, zone, power, lying, near (0-1, how much of the shot hit), side (which way a blade swept).
 function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
     begin(o.tile, o.share or 1)
+    low = o.at ~= nil and o.at.low
     local amount = RB.amount()
     local head = o.zone == "head"
     local power = o.power
     local force = 0.85 + 0.15 * RB.force()
     -- the far side of the body
     local ox, oy = x + dx * 0.08, y + dy * 0.08
-    local tilt = o.lying and 0.5 or 0.12
-    local wide = o.lying and 1.6 or 1
-    local short = o.lying and 0.6 or 1      -- from the floor nothing flies far
-    local behind = o.lying and 0.15 or max(0, min(0.8, (o.chr:getX() - x) * dx + (o.chr:getY() - y) * dy))
+    local tilt = low and 0.1 or 0.12
+    local wide = low and 2.2 or 1
+    local short = low and 0.6 or 1      -- from the floor nothing flies far
+    local cloud = low and 0.5 or 1     -- and the mist is small
+    local high = low and 0.12 or 1     -- of the fan of threads
+    local open = low and 1.7 or 1    -- which opens wider
+    local behind = low and 0 or max(0, min(0.8, (o.chr:getX() - x) * dx + (o.chr:getY() - y) * dy))
     if kind == "bullet" then
-        local size = (head and 2.6 or 1.9) * HEAD * force
+        local size = (head and 2.6 or 1.9) * HEAD * force * cloud
         local reach = (head and 3 or 2.6) * short
-        remember(x, y, z, dx, dy, reach)
+        remember(x, y, z, dx, dy, reach, o.at)
         puff(ox, oy, z, dx * 2.2, dy * 2.2, size, head and 0.95 or 0.8)
-        if head then fan(ox, oy, z, dx, dy, tilt, RB.rnd(8, 13), 1.25, 1.0, 0.75, 1.15, RB.rnd(1, 2), 0.02)
-        else fan(ox, oy, z, dx, dy, tilt, RB.rnd(2, 5), 0.8, 0.7, 0.5, 0.8, 0, 0.02) end
+        if head then fan(ox, oy, z, dx, dy, tilt, RB.rnd(8, 13), 1.25 * open, 1.0 * high, 0.75, 1.15, RB.rnd(1, 2), 0.02)
+        else fan(ox, oy, z, dx, dy, tilt, RB.rnd(2, 5), 0.8 * open, 0.7 * high, 0.5, 0.8, 0, 0.02) end
         comeDown(x, y, z, dx, dy, reach, 0, head and 1.4 or 1, 2, 0.12 * wide, 1, head and 1 or 0.85, o.chr, behind)
         throw(ox, oy, z, dx, dy, (head and 13 or 9) * amount, 0.3 * wide, 1.2, 4.2, up0, up1, 0.55, 1.2, 8)
     elseif kind == "shotgun" then
         -- All pellets together: the more of them hit, the stronger and wider.
         local near = o.near
-        local size = (2.2 + 2.6 * near) * HEAD * force
+        local size = (2.2 + 2.6 * near) * HEAD * force * cloud
         local reach = (2.4 + 1.3 * near) * short
-        remember(x, y, z, dx, dy, reach)
+        remember(x, y, z, dx, dy, reach, o.at)
         puff(ox, oy, z, dx * 2.4, dy * 2.4, size, 0.9)
         if near > 0.4 then
-            puff(ox, oy, z - 0.02, dx * 3.8 + RB.bell(), dy * 3.8 + RB.bell(), size * 0.7, 0.62, 0.02)
+            puff(ox, oy, max(o.tile.z + 0.03, z - 0.02), dx * 3.8 + RB.bell(), dy * 3.8 + RB.bell(), size * 0.7, 0.62, 0.02)
         end
-        fan(ox, oy, z, dx, dy, tilt, 6 + 8 * near, 1.3, 1.0, 0.7, 1.15, 0.8 + 1.4 * near, 0.03)
+        fan(ox, oy, z, dx, dy, tilt, 6 + 8 * near, 1.3 * open, 1.0 * high, 0.7, 1.15, 0.8 + 1.4 * near, 0.03)
         comeDown(x, y, z, dx, dy, reach, 0.4 + 5.9 * near, 1.2 + 6.8 * near, 1.5 + 3 * near, 0.32 * wide, 1 + 2 * near, 0.9 + 0.35 * near, o.chr, behind)
-        if near > 0.4 then throw(ox, oy, z, dx, dy, 3, 0.9, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh") end
+        if near > 0.4 then throw(ox, oy, z, dx, dy, 3, 0.9, 0.8, 2.6, 0.2 * high, 0.9 * high, 0.7, 1.2, 0, "flesh") end
         throw(ox, oy, z, dx, dy, (8 + 18 * near) * amount, 0.55 * wide, 1.2, 5, up0, up1, 0.6, 1.4, 13)
     elseif kind == "slash" or kind == "chop" then
         -- The blood follows the edge: it leaves one after another along the arc of the swing.
         local base, side = atan2(dy, dx), o.side
         local reach = (1.5 + 0.5 * power) * short
-        remember(x, y, z, dx, dy, reach)
-        puff(ox, oy, z, dx * 1.2, dy * 1.2, 1.25 * HEAD * force, 0.42)
+        remember(x, y, z, dx, dy, reach, o.at)
+        puff(ox, oy, z, dx * 1.2, dy * 1.2, 1.25 * HEAD * force * cloud, 0.42)
         local n = min(whole((head and 7 or 4.5) * power * RB.threads()), RB.limits().threads)
         for i = 1, n do
             local k = (i - 0.5) / n * 2 - 1
             local a = base + side * k * 1.05
-            local e = RB.rnd(-0.15, 0.55) + tilt
+            local e = RB.rnd(-0.15, 0.55) * high + tilt
             -- along the cut, across the way of the blood
             thread(x - dy * side * k * 0.1, y + dx * side * k * 0.1, z - k * 0.03, cos(a) * cos(e), sin(a) * cos(e), sin(e) * 0.41,
                 RB.rnd(0.75, 1.15), false, (k + 1) * 0.045)
@@ -255,11 +277,11 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         end
     elseif kind == "stab" then
         -- Little flies: most of the blood runs out of the hole. Some follows the blade out.
-        remember(x, y, z, -dx, -dy, 0.8)
-        fan(x - dx * 0.08, y - dy * 0.08, z, -dx, -dy, tilt, RB.rnd(2, 3.4), 0.5, 0.5, 0.5, 0.85, 0, 0.02)
+        remember(x, y, z, -dx, -dy, 0.8, o.at)
+        fan(x - dx * 0.08, y - dy * 0.08, z, -dx, -dy, tilt, RB.rnd(2, 3.4), 0.5 * open, 0.5 * high, 0.5, 0.85, 0, 0.02)
         throw(x - dx * 0.1, y - dy * 0.1, z, -dx, -dy, 5 * amount, 0.5, 0.5, 1.7, 0, 0.5, 0.6, 1.05, 5)
     elseif kind == "blast" then
-        remember(x, y, z, dx, dy, 3)
+        remember(x, y, z, dx, dy, 3, o.at)
         for i = 1, 4 do
             local a = i / 4 * PI * 2 + RB.bell() * 0.6
             puff(x + cos(a) * 0.1, y + sin(a) * 0.1, z + RB.bell() * 0.12, cos(a) * 2.4, sin(a) * 2.4, RB.rnd(2.6, 3.8) * HEAD, 0.8, RB.rnd(0, 0.05))
@@ -269,9 +291,9 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         throw(x, y, z, dx, dy, 5, PI, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh")
         throw(x, y, z, dx, dy, 20 * amount, PI, 1.2, 5, 0, 0.8, 0.6, 1.4, 20)
     else   -- blunt
-        remember(x, y, z, dx, dy, 1.2)
-        if head then puff(ox, oy, z, dx, dy, 0.95 * HEAD, 0.32 * min(1.3, power)) end
-        fan(ox, oy, z, dx, dy, tilt, (head and 3 or 1.5) * power, 0.8, 0.6, 0.35, 0.6, 0, 0.02)
+        remember(x, y, z, dx, dy, 1.2, o.at)
+        if head then puff(ox, oy, z, dx, dy, 0.95 * HEAD * cloud, 0.32 * min(1.3, power)) end
+        fan(ox, oy, z, dx, dy, tilt, (head and 3 or 1.5) * power, 0.8 * open, 0.6 * high, 0.35, 0.6, 0, 0.02)
         throw(ox, oy, z, dx, dy, 5.5 * power * amount, 0.45 * wide, 0.8, 1.4 + 1.3 * power, up0, up1 * 0.6, 0.5, 0.95, 6)
     end
 end
@@ -279,20 +301,22 @@ end
 -- A skull that breaks.
 function Effects.crush(tile, x, y, z, dx, dy, lying)
     begin(tile, 1)
+    low = lying == true
     local amount = RB.amount()
-    puff(x, y, z, dx, dy, 2.4 * HEAD, 0.75)
-    fan(x, y, z, dx, dy, lying and 0.7 or 0.2, 9, lying and PI or 1.4, 0.9, 0.7, 1.1, 1.5, 0.05)
+    puff(x, y, z, dx, dy, (lying and 1.3 or 2.4) * HEAD, 0.75)
+    fan(x, y, z, dx, dy, lying and 0.1 or 0.2, 9, lying and PI or 1.4, lying and 0.12 or 0.9, 0.7, 1.1, 1.5, 0.05)
     if lying then
         Drops.splash(x, y, floor(z), dx, dy)
         comeDown(x, y, z, dx, dy, 1, 0, 0, 4, PI, 1, 0.8, nil)
     else comeDown(x, y, z, dx, dy, 2.2, 1, 1, 4, 0.5, 1, 0.9, nil) end
-    throw(x, y, z, dx, dy, 6, 0.9, 0.8, 2.6, 0.2, 0.9, 0.7, 1.2, 0, "flesh")
-    throw(x, y, z, dx, dy, 11 * amount, lying and PI or 0.7, 0.8, 3.4, 0.1, 0.8, 0.6, 1.4, 10)
+    throw(x, y, z, dx, dy, 6, 0.9, 0.8, 2.6, lying and 0 or 0.2, lying and 0.2 or 0.9, 0.7, 1.2, 0, "flesh")
+    throw(x, y, z, dx, dy, 11 * amount, lying and PI or 0.7, 0.8, 3.4, lying and 0 or 0.1, lying and 0.22 or 0.8, 0.6, 1.4, 10)
 end
 
 -- Run over by a car.
 function Effects.run(tile, x, y, z, dx, dy)
     begin(tile, 1)
+    low = false
     remember(x, y, z, dx, dy, 3.4)
     puff(x + dx * 0.1, y + dy * 0.1, z, dx * 2.4, dy * 2.4, 3 * HEAD, 0.7)
     fan(x, y, z, dx, dy, 0.2, 7, 1.2, 0.8, 0.7, 1.1, 1, 0.1)

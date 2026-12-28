@@ -194,6 +194,14 @@ function Meter.show()
     if not Meter.on then return end
     local text = getTextManager()
     for i = 1, #lines do text:DrawString(UIFont.Small, 80, 80 + i * 18, lines[i], 1, 1, 1, 1) end
+    -- beside the mark of a wound: the part that was hit, the bone its place was taken from, and the pose of the body
+    local zoom = getCore():getZoom(0)
+    for i = 1, #RB.Effects.shown do
+        local h = RB.Effects.shown[i]
+        if h.name and RB.now - h.at < 4 then
+            text:DrawString(UIFont.Small, (isoToScreenX(0, h.x, h.y, h.z)) + 10 / zoom, isoToScreenY(0, h.x, h.y, h.z) - 8, h.name, 1, 1, 0, 1)
+        end
+    end
 end
 
 function Meter.reset()
