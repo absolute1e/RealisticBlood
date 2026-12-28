@@ -131,6 +131,33 @@ local function newPiece(n, axis)
     return { sheet = n + (axis or 0), texture = texture, sprite = sprite }
 end
 
+-- Making a piece takes the game much longer than using it again. The first shots need hundreds: they are made while the game is being loaded, a few in
+-- each frame. Returns true while there is more to do.
+local READY = 60         -- of each sheet
+local warming = -1
+function Floor.warm()
+    if warming > RB.TURNED_SHEETS + 1 then return false end
+    -- the sheets of the floor, then the two sides of walls
+    local n, axis = max(0, warming), nil
+    if n >= RB.TURNED_SHEETS then n, axis = TRAIL, n - RB.TURNED_SHEETS + 1 end
+    if warming < 0 then
+        warming = 0
+        return true
+    end
+    if not sheetOf(n) then return true end       -- still loading
+    local key = n + (axis or 0)
+    local list = spare[key] or {}
+    local many = #list
+    local new = {}
+    -- what is there already must not be handed out again
+    spare[key] = nil
+    for i = 1, min(8, (axis and 20 or READY) - many) do new[i] = newPiece(n, axis) end
+    for i = 1, #new do list[#list + 1] = new[i] end
+    spare[key] = list
+    if #list >= (axis and 20 or READY) then warming = warming + 1 end
+    return true
+end
+
 local function giveBack(p)
     Floor.count = Floor.count - 1
     p.inst, p.cell, p.mark, p.at, p.second = nil, nil, nil, nil, nil
@@ -839,5 +866,6 @@ function Floor.expectLoading() loading = 120 end
 
 function Floor.reset()
     cells, queue, first, last, loading, coming = {}, {}, 1, 0, 0, {}
+    warming = -1
     Floor.count = 0
 end

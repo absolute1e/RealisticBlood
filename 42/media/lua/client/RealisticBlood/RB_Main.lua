@@ -7,8 +7,11 @@ local Meter = RB.Meter
 local min = math.min
 
 local rainTimer = 0
+local warm = false
 
 local function onTick()
+    -- not while the first blood is flying
+    if warm and #RB.Drops.air() == 0 then warm = RB.Floor.warm() end
     local seconds = min(getGameTime():getMultipliedSecondsSinceLastUpdate(), 5)
     if seconds <= 0 then return end
     Meter.start()
@@ -85,6 +88,7 @@ Events.OnGameStart.Add(function()
     RB.Floor.preload()
     RB.Body.preload()
     RB.Floor.expectLoading()
+    warm = true
     RB.recoverVanilla()
     RB.Save.read()
 end)

@@ -735,7 +735,8 @@ local function drawPuff(p, pi)
         -- taken out first (the ground times the picture); the cloud itself is as thin as over any other ground.
         getRenderer():glBlendFunc(774, 771)
         local haze = sheets.haze
-        drawTurned(haze, p.look + min(15, floor(frame + 0.5)) * haze.count, x, y, z, cx, cy, half, half, angle, p.flip, thick, 0, 0, thick, 0.06)
+        local a = thick * p.home.mat.tinted
+        drawTurned(haze, p.look + min(15, floor(frame + 0.5)) * haze.count, x, y, z, cx, cy, half, half, angle, p.flip, a, 0, 0, a, 0.06)
         getRenderer():glBlendFunc(770, 771)
     end
     local r, g, b = MIST[1] * light.r, MIST[2] * light.g, MIST[3] * light.b
@@ -835,7 +836,32 @@ local function anyWindows(pi)
     return false
 end
 
+-- The game gives a picture to the graphics card when it is drawn for the first time, some of them have 16 MB. That must not happen with the first shot: after a
+-- game was loaded each is drawn once, a pixel large and outside of the screen, one picture in a frame.
+local shown = nil
+local function showOnce()
+    if shown == true then return end
+    if not shown then
+        shown = { n = 0 }
+        for _, s in pairs(sheets) do shown[#shown + 1] = s end
+        for n = 0, RB.TURNED_SHEETS - 1 do shown[#shown + 1] = n end
+    end
+    local s = shown[shown.n + 1]
+    if not s then
+        shown = true
+        return
+    end
+    local texture
+    if type(s) == "number" then texture = Floor.sheet(s) else texture = Shapes.texture(s) end
+    if not texture then return end               -- still loading
+    shown.n = shown.n + 1
+    begin()
+    getRenderer():renderPoly(texture, -90, -90, -89, -90, -89, -89, -90, -89, 1, 1, 1, 0.01, 0, 0, 0.001, 0, 0.001, 0.001, 0, 0.001)
+    finish()
+end
+
 function Render.air()
+    showOnce()
     Meter.start()
     local air = RB.Drops.air()
     local count = #air
@@ -890,6 +916,6 @@ function Render.hits()
 end
 
 function Render.reset()
-    views, carrier = {}, nil
+    views, carrier, shown = {}, nil, nil
     live = newSet()
 end
