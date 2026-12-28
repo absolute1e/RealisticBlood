@@ -36,20 +36,38 @@ def cell(k,s,c):
         im=np.asarray(Image.open(os.path.join(SRC,'RB_%s.png'%n)).convert('RGBA')).astype(np.float32); cache[n]=im
     d=KINDS[k]; x,y=(c%d['row'])*d['cw'],(c//d['row'])*d['ch']; return cache[n][y:y+d['ch'],x:x+d['cw']]
 SS=3
-def turn(img,al,ac,ang):
+def turn(img,al,ac,ang,Z=1,SS=SS,box=None):
+    # Z: how many times as large. box: its borders before that
     # corners of the mark on the screen
     dx,dy=math.cos(ang),math.sin(ang); pts=[]
     for u,v in((-1,-1),(1,-1),(1,1),(-1,1)):
         wx=dx*al*u-dy*ac*v; wy=dy*al*u+dx*ac*v; pts.append(((wx-wy)*64,(wx+wy)*32))
     x0=math.floor(min(p[0] for p in pts))-1; x1=math.ceil(max(p[0] for p in pts))+1; y0=math.floor(min(p[1] for p in pts))-1; y1=math.ceil(max(p[1] for p in pts))+1
-    gy,gx=np.mgrid[0:(y1-y0)*SS,0:(x1-x0)*SS]; sx=(gx+.5)/SS+x0; sy=(gy+.5)/SS+y0
+    if box: x0,y0,x1,y1=box
+    gy,gx=np.mgrid[0:(y1-y0)*SS*Z,0:(x1-x0)*SS*Z]; sx=(gx+.5)/SS/Z+x0; sy=(gy+.5)/SS/Z+y0
     a=sx/64; b=sy/32; wx=(a+b)/2; wy=(b-a)/2; u=(wx*dx+wy*dy)/al; v=(-wx*dy+wy*dx)/ac
     h,w=img.shape[:2]; px=(u+1)/2*w-.5; py=(v+1)/2*h-.5
     ok=(u>-1)&(u<1)&(v>-1)&(v<1); ix=np.clip(np.floor(px).astype(int),0,w-2); iy=np.clip(np.floor(py).astype(int),0,h-2)
     fx=np.clip(px-ix,0,1)[...,None]; fy=np.clip(py-iy,0,1)[...,None]
     pre=img.copy(); pre[...,:3]*=pre[...,3:]/255
     s=(pre[iy,ix]*(1-fx)+pre[iy,ix+1]*fx)*(1-fy)+(pre[iy+1,ix]*(1-fx)+pre[iy+1,ix+1]*fx)*fy; s*=ok[...,None]
-    H,W=(y1-y0),(x1-x0); s=s.reshape(H,SS,W,SS,4).mean((1,3)); al_=s[...,3:]; rgb=np.where(al_>1,s[...,:3]*255/np.maximum(al_,1),0); return np.dstack([rgb,al_]),x0,y0
+    H,W=(y1-y0)*Z,(x1-x0)*Z; s=s.reshape(H,SS,W,SS,4).mean((1,3))
+    if Z>1: return s
+    al_=s[...,3:]; rgb=np.where(al_>1,s[...,:3]*255/np.maximum(al_,1),0); return np.dstack([rgb,al_]),x0,y0
+# Large puddles are the same pictures drawn two or four times as large, and the game smooths them then: their edges got blurred. So the picture of a puddle is
+# made so that it is as near as can be to the real one after it was drawn twice as large. Its own edge gets as sharp as its pixels allow.
+def twice(t):
+    p=np.pad(t,((1,1),(1,1),(0,0)),'edge'); h,w=t.shape[:2]; y=(np.arange(h*2)+.5)/2+.5; x=(np.arange(w*2)+.5)/2+.5; j=y.astype(int); i=x.astype(int); g=(y-j)[:,None,None]; f=(x-i)[None,:,None]
+    a=p[j]*(1-g)+p[j+1]*g; return a[:,i]*(1-f)+a[:,i+1]*f
+# steep: puddles on hard ground end with a clear edge, how steep it is there.
+STEEP=2.0
+def sharp(img,al,ac,ang,steep=None):
+    p,x0,y0=turn(img,al,ac,ang); h,w=p.shape[:2]; want=turn(img,al,ac,ang,2,2,(x0,y0,x0+w,y0+h)).astype(np.float32); t=p.astype(np.float32).copy(); t[...,:3]*=t[...,3:]/255
+    for _ in range(14):
+        d=(want-twice(t)); t=np.clip(t+1.5*d.reshape(h,2,w,2,4).mean((1,3)),0,255); t[...,:3]=np.minimum(t[...,:3],t[...,3:])
+    if steep:
+        a=t[...,3]; top=max(1,np.percentile(a[a>2],99.5)) if (a>2).any() else 1; b=np.where(a>top*.98,a,top*np.clip((a/top-.5)*steep+.5,0,1)); t[...,:3]=t[...,:3]/np.maximum(a,1)[...,None]*b[...,None]; t[...,3]=b
+    a=t[...,3:]; return np.dstack([np.where(a>1,t[...,:3]*255/np.maximum(a,1),0),a]),x0,y0
 items=[]
 turnedcells={}
 for k,d in KINDS.items():
@@ -60,7 +78,7 @@ for k,d in KINDS.items():
                 ang=a*2*math.pi/d['dirs']; fr=[]
                 for c in d['cells']:
                     key=(k,si,s,a,c(s))
-                    if key not in turnedcells: turnedcells[key]=turn(cell(k,s,c(s)),al,ac,ang)
+                    if key not in turnedcells: turnedcells[key]=turn(cell(k,s,c(s)),al,ac,ang) if d['sheet'] else sharp(cell(k,s,c(s)),al,ac,ang,STEEP if d['look']=='pool' and c(s)%30!=29 else None)
                     fr.append(turnedcells[key])
                 tint=[np.array((COLOURS[g] if c in COLOURS[g] else COLOURS['all'])[c]) for c in d['cols']]
                 # cut the empty border, the same for all frames

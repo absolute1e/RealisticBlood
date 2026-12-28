@@ -99,6 +99,10 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
         T=TP[l[1]]; qx=(wx[Y0:Y1,X0:X1]-PX)/zm; qy=(wy[Y0:Y1,X0:X1]-PY)/zm
         ins=(qx>=0)&(qx<w)&(qy>=0)&(qy<h)&((ox[Y0:Y1,X0:X1]==tx_)&(oy[Y0:Y1,X0:X1]==ty_) if not(wh and wh[0]) else (gx[Y0:Y1,X0:X1]<=tx_+1)&(gy[Y0:Y1,X0:X1]<=ty_+1))
         ui=np.clip(np.floor(qx+u).astype(int),0,2047); vi=np.clip(np.floor(qy+v).astype(int),0,2047); t=T[vi,ui]*ins[...,None]
+        if zm>1:
+            # drawn larger than it is: the game smooths between the pixels
+            fx_=qx+u-.5; fy_=qy+v-.5; ui=np.clip(np.floor(fx_).astype(int),0,2046); vi=np.clip(np.floor(fy_).astype(int),0,2046); fx_=np.clip(fx_-ui,0,1)[...,None]; fy_=np.clip(fy_-vi,0,1)[...,None]
+            t=((T[vi,ui]*(1-fx_)+T[vi,ui+1]*fx_)*(1-fy_)+(T[vi+1,ui]*(1-fx_)+T[vi+1,ui+1]*fx_)*fy_)*ins[...,None]
         t=t*(Z[Y0:Y1,X0:X1]<=(gx+gy)[Y0:Y1,X0:X1]+.02)[...,None]
         A=t[...,3:]/255*a; rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r*lr,g_*lg,b*lb])*a
     for l in L:
