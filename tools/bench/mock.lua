@@ -211,7 +211,7 @@ function die(z,delay,front) if not z.dead then z.dead=true fire("OnZombieDead",z
  local b=newChr("body",z.x+(z.shiftX or 0),z.y,z.angle+(z.turn or 0)) b.pose=z.pose b.z=z.z b.front=front b.fake=z.fake b.md={} for k2,v in pairs(z:getModData()) do b.md[k2]=v end z.gone=true
  table.insert(Actors,b) fire("OnDeadBodySpawn",b) return b end
 function hit(p,z,w) fire("OnWeaponSwing",p,w) fire("OnWeaponHitCharacter",p,z,w,1) end
-function clear() World.tufts=nil World.walls={} World.tables={} World.mat={} World.defaultMat='Ceramic' World.solidObj={} World.trees={} World.fence={} World.edges={} World.roof=nil World.unloaded=nil World.vehicles={} World.snow=false World.cut=0 World.stains={} World.wallstains={} World.holes={} World.water={} World.stairs={} World.raining=false World.visible=true Actors={} squares={} fire("OnMainMenuEnter") fire("OnGameStart") end
+function clear() if RealisticBlood and RealisticBlood.Render and RealisticBlood.Render.rehearsals and not World.rehearse then RealisticBlood.Render.rehearsals=0 end World.tufts=nil World.walls={} World.tables={} World.mat={} World.defaultMat='Ceramic' World.solidObj={} World.trees={} World.fence={} World.edges={} World.roof=nil World.unloaded=nil World.vehicles={} World.snow=false World.cut=0 World.stains={} World.wallstains={} World.holes={} World.water={} World.stairs={} World.raining=false World.visible=true Actors={} squares={} fire("OnMainMenuEnter") fire("OnGameStart") end
 function ALL(w) local t={} RB=RB or RealisticBlood if not RB then return t end RB.Store.each(w=="p",function(m) if w=="p" or (w=="f")==(m.axis~=nil) then t[#t+1]=m end end) return t end
 function PART(k) local t={} for _,p in ipairs(RealisticBlood.Drops.air()) do if p.kind==k then t[#t+1]=p end end return t end
 

@@ -73,6 +73,16 @@ function Drops.particle(kind)
     return p
 end
 
+-- For the rehearsal after loading (RB_Render): whatever act() lets fly is forgotten at once.
+function Drops.rehearse(act)
+    local real, made, refused = air, Drops.made, Drops.refused
+    air, Drops.made = {}, { bit = 0, thread = 0, puff = 0, flesh = 0 }
+    act()
+    for i = #air, 1, -1 do release(i) end
+    air, Drops.made, Drops.refused = real, made, refused
+    counts.all = #air
+end
+
 -- size: about 1 for a normal drop. volume: blood that can run down a wall. role: "drip" leaves a mark wherever it falls,
 -- "mark" does so in a burst, "show" is only seen in the air (the burst has marks of its own), "flesh" is a bit of tissue.
 function Drops.add(x, y, z, vx, vy, vz, size, volume, role, home)
@@ -323,14 +333,16 @@ local function arrive(p)
 end
 
 function Drops.update()
-    local budget = TRACES
+    -- with no time left: none in the frame of the shot itself, and then a little fewer than usual
+    local late = RB.isLate()
+    local budget = late and TRACES - 2 or TRACES
     local i = 1
     while i <= #air do
         local p = air[i]
         local age = RB.now - p.born
         local done = false
         if p.kind == "bit" or p.kind == "flesh" then
-            if not p.traced and (budget > 0 or age > 0.1) then
+            if not p.traced and (budget > 0 or age > 0.1) and not (late and age <= 0) then
                 budget = budget - 1
                 p.traced = true
                 Path.trace(p.hit, p.home, p.x, p.y, p.z, p.vx, p.vy, p.vz, p.source)

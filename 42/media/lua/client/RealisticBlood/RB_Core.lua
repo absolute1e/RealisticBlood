@@ -246,6 +246,12 @@ function RB.recoverVanilla()
     end
 end
 
+-- Work that can wait until the next frame is left when this one has cost the mod some milliseconds already: it is only there to be ready when the blood comes down.
+local ENOUGH = 3
+local began = 0
+function RB.beginFrame() began = getTimestampMs() end
+function RB.isLate() return getTimestampMs() - began >= ENOUGH end
+
 function RB.hideVanilla(seconds)
     if not RB.enabled() or not optVanilla:getValue() then return end
     if seconds > hideFor then hideFor = seconds end

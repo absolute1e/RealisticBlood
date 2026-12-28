@@ -143,6 +143,7 @@ local FAN = 1.36      -- length of one part of the fan on the floor
 -- The marks are worked out a few at a time in the following frames: they are only seen when the blood is down, half a second later.
 local RAYS = 5       -- in one frame
 local jobs, spareJobs = {}, {}
+local rehearsal = false      -- nothing is laid anywhere
 
 local function comeDown(x, y, z, dx, dy, reach, thick, thin, specks, spread, walls, size, chr, behind)
     -- at the floor it starts right at the wound and lies partly around it
@@ -176,6 +177,7 @@ local function ray(j)
     Path.trace(probe, home, j.x, j.y, j.z, ax * v, ay * v, 0, nil, true)
     local stopped = probe.what == "face" or probe.what == "back"
     local way = stopped and probe.t * v or 99
+    if rehearsal then return end
     if stopped and i <= walls and probe.what == "face" and RB.wallsEnabled() and RB.chance(RB.wallAmount()) then
         -- It is on the wall when it has flown there, not sooner and not later, and every part flies at a speed of its own.
         local own = v * RB.rnd(0.85, 1.35)
@@ -216,11 +218,15 @@ local function ray(j)
 end
 
 function Effects.update()
-    local left = RAYS
+    if #jobs == 0 then return end
+    -- not in the frame of the shot itself if that has been costly; but a third of the way down it has to go on, however slow the machine is
+    local left, least = RAYS, RB.now - jobs[1].at > jobs[1].fall / 3 and 3 or 0
+    if not rehearsal and RB.isLate() then left = least end
     while #jobs > 0 and left > 0 do
         local j = jobs[1]
         ray(j)
-        left = left - 1
+        left, least = left - 1, least - 1
+        if not rehearsal and RB.isLate() then left = min(left, least) end
         if j.i >= j.n then
             j.chr, j.home = nil, nil
             spareJobs[#spareJobs + 1] = j
@@ -343,6 +349,19 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         fan(ox, oy, z, dx, dy, tilt, (head and 3 or 1.5) * power, 0.8 * open, 0.6 * high, 0.35, 0.6, RB.chance(head and 0.6 or 0.35) and 1 or 0, 0.02)
         throw(ox, oy, z, dx, dy, 5.5 * power * amount, 0.45 * wide, 0.8, 1.4 + 1.3 * power, up0, up1 * 0.6, 0.5, 0.95, 6)
     end
+end
+
+-- The whole reckoning of a shot at this place, for nothing: see Render.rehearse. what: any character that stands there.
+function Effects.rehearse(what, tile, x, y, z, a)
+    if #jobs > 0 then return end
+    local shown = Effects.shown
+    Effects.shown, rehearsal = {}, true
+    Drops.rehearse(function()
+        Effects.hit("shotgun", x, y, z, cos(a), sin(a), 0.1, 0.5, { tile = tile, chr = what, zone = "head", power = 1, near = 1 })
+        while #jobs > 0 do Effects.update() end
+        Drops.update()
+    end)
+    Effects.shown, rehearsal = shown, false
 end
 
 -- A skull that breaks.

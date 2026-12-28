@@ -267,12 +267,15 @@ end
 
 -- A run below a splash or a drop. place(try) gives how far beside and above the middle it begins, in tiles and levels. delay: how long the drop gathers. long: it wants to
 -- come to the foot of the wall. If there is no free lane for that near by it gets a short one, and if there is none for that either, nothing.
-local function addRun(h, volume, delay, place, born, long, own)
+-- Looks at some places in a frame and goes on in the next one: from is the number of the first. Returns the number to go on with, nil if it is done.
+local TRIES, IN_A_FRAME = 26, 6
+local function addRun(h, volume, delay, place, born, long, own, from)
     if running >= MOST_RUNNING then return end
+    if from > 7 then long = false end
     gather(h.x, h.y, h.bottom - 1, h.z + 1, "spot")
     near, drops, dropCount = drops, near, nears
     gather(h.x, h.y, h.bottom - 3, h.z + 3, "trail")
-    for try = 1, 26 do
+    for try = from, min(TRIES, from + IN_A_FRAME - 1) do
         if try == 8 then long = false end
         local du, dz = place(try)
         local m = newMark(h, "trail", 0, RB.rnd(0.022, 0.034), GOAL, false, du, dz, 0, born)
@@ -311,14 +314,15 @@ local function addRun(h, volume, delay, place, born, long, own)
                     m.look, m.own = look, own
                     if long and m.final < m.bottom - 0.01 then m.across = ON end
                     startRun(m, volume, delay)
-                    return m
+                    return
                 end
             end
         end
     end
+    if from + IN_A_FRAME <= TRIES then return from + IN_A_FRAME end
 end
 
--- A run looks for its lane when all drops of its shot are on the wall, so that it can go around them; two in a frame at most.
+-- A run looks for its lane when all drops of its shot are on the wall, so that it can go around them; one in a frame at most.
 local SETTLED = 0.6      -- seconds
 local waiting = {}
 local function later(h, volume, delay, place, born, long, own)
@@ -332,17 +336,17 @@ local function later(h, volume, delay, place, born, long, own)
 end
 
 local function beginRuns()
-    local done = 0
-    local i = 1
-    while i <= #waiting and done < 2 do
+    for i = 1, #waiting do
         local w = waiting[i]
         if RB.now >= w.at then
+            local gone = w.own and w.own.gone
+            w.from = not gone and addRun(w.h, w.volume, w.delay, w.place, w.born, w.long, w.own, w.from or 1) or nil
+            if w.from then return end
             table.remove(waiting, i)
-            done = done + 1
             local side = w.h.axis == 1 and "east" or "south"
             if w.own then w.h.tile[side] = w.h.tile[side] - 1 end
-            if not (w.own and w.own.gone) then addRun(w.h, w.volume, w.delay, w.place, w.born, w.long, w.own) end
-        else i = i + 1 end
+            return
+        end
     end
 end
 
@@ -572,7 +576,7 @@ local function flow(m, dt)
 end
 
 function Faces.update(dt)
-    if #waiting > 0 then beginRuns() end
+    if #waiting > 0 and not RB.isLate() then beginRuns() end
     running = 0
     local live = Store.live()
     for i = 1, #live do

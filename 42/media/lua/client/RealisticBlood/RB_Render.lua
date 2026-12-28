@@ -854,8 +854,58 @@ local function showOnce()
     finish()
 end
 
+-- Java runs a piece of code slowly until it has been used some thousand times. In the logs one drawing call of blood in the air cost 0.04 ms with the first shots of a game and
+-- 0.01 later, and the first frames of the first shot took 11 to 16 ms. So it is all rehearsed after a game was loaded: blood of every kind is drawn far outside of the screen,
+-- ways of drops are worked out around the player and forgotten. A few in each frame, and not while real blood flies.
+Render.rehearsals = 320       -- frames
+local rehearsed = 0
+local cast = nil
+
+local function rehearse(player)
+    rehearsed = rehearsed + 1
+    prepare()
+    local pi, x, y, z = player:getPlayerNum(), player:getX(), player:getY(), floor(player:getZ() + 0.01)
+    local home = RB.tile(floor(x), floor(y), z)
+    if not cast then
+        cast = { hit = RB.Path.newEnd() }
+        cast[1] = { kind = "puff", size = 40, thick = 0.8, turn = 0.1, look = 1, angle = 0.4, flip = 1, vx = 1, vy = 1, life = 0.9 }
+        cast[2] = { kind = "thread", push = 40, length = 20, long = false, sheet = sheets.thread, look = 1, angle = 0.4, flip = 1, wide = 1, dark = 1, life = 0.6 }
+        cast[3] = { kind = "thread", push = 50, length = 36, long = true, sheet = sheets.long, look = 1, angle = -0.6, flip = -1, wide = 1, dark = 1, life = 0.6 }
+        cast[4] = { kind = "bit", role = "mark", size = 1, look = 2, vx = 2, vy = 1, vz = 0.4, life = 0.5 }
+        cast[5] = { kind = "flesh", role = "flesh", size = 1, look = 1, vx = 1, vy = 1, vz = 0.4, life = 0.5 }
+    end
+    local quads = Meter.quads
+    measureScreen(pi)
+    measureCamera(pi)
+    begin()
+    shiftX = shiftX - 200000
+    for i = 1, 40 do
+        local p = cast[(i - 1) % 5 + 1]
+        p.x, p.y, p.z, p.home, p.born, p.turned, p.turnedAt = x, y, z + 0.5, home, RB.now - p.life * (i % 9 + 0.5) / 9, 0, 0
+        if p.kind == "puff" then drawPuff(p, pi) elseif p.kind == "thread" then drawThread(p, pi) else drawDrop(p, pi) end
+    end
+    finish()
+    Meter.quads = quads
+    for i = 1, 5 do
+        local a = (rehearsed * 5 + i) * 0.7
+        local v = 1.5 + rehearsed % 4
+        RB.Path.trace(cast.hit, home, x, y, z + 0.5, cos(a) * v, sin(a) * v, 0.3, nil, i % 2 == 0)
+        RB.Path.free(home, x, y, z + 0.5, cos(a), sin(a), 1)
+    end
+    cast.hit.who = nil
+    -- the map around the player, a few tiles in a frame, and now and then a whole shot
+    for i = 0, 3 do
+        local k = rehearsed * 4 + i
+        local tile = RB.tile(home.x - 9 + k % 19, home.y - 9 + floor(k / 19) % 19, z)
+        RB.edge(tile, RB.tile(tile.x - 1, tile.y, z))
+        RB.edge(tile, RB.tile(tile.x, tile.y - 1, z))
+    end
+    if rehearsed % 2 == 0 then RB.Effects.rehearse(player, home, x, y, z + 0.5, rehearsed) end
+end
+
 function Render.air()
     showOnce()
+    if rehearsed < Render.rehearsals and shown == true and #RB.Drops.air() == 0 and getPlayer() then rehearse(getPlayer()) end
     Meter.start()
     local air = RB.Drops.air()
     local count = #air
@@ -910,6 +960,6 @@ function Render.hits()
 end
 
 function Render.reset()
-    views, carrier, shown = {}, nil, nil
+    views, carrier, shown, rehearsed = {}, nil, nil, 0
     live = newSet()
 end

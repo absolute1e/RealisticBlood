@@ -629,6 +629,7 @@ local function landing()
     for i = 1, count do
         local m = coming[i]
         if not m.gone then
+            if left > 0 and RB.isLate() then left = 0 end
             if left > 0 and not m.planned and (not RB.Effects.busy() or m.born - RB.now < 0.1) then
                 left = left - 1
                 local ok = pcall(plan, m)

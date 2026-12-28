@@ -15,6 +15,7 @@ local function onTick()
     local seconds = min(getGameTime():getMultipliedSecondsSinceLastUpdate(), 5)
     if seconds <= 0 then return end
     Meter.start()
+    RB.beginFrame()
     RB.now = RB.now + seconds
     RB.updateVanilla(seconds)
     rainTimer = rainTimer + seconds
