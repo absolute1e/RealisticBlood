@@ -103,7 +103,7 @@ Events.OnGameStart.Add(function()
         wait = wait - 1
         if wait > 0 then return end
         Events.OnTick.Remove(later)
-        ask()
+        if T.isBuilt() or not (T.autoBuild and T.autoBuild()) then ask() end
     end
     Events.OnTick.Add(later)
 end)

@@ -5,7 +5,7 @@
 RealisticBloodTest = RealisticBloodTest or {}
 local T = RealisticBloodTest
 
-T.VERSION = "1.0"
+T.VERSION = "1.1"
 T.id = "RealisticBloodTest"
 T.gameMode = "Realistic Blood Test"
 T.world = "Muldraugh, KY"
@@ -246,6 +246,9 @@ function T.buildStep()
     getGameTime():getModData().RealisticBloodTest = T.VERSION
     T.log("built, tiles that were not loaded: " .. missing .. ", errors: " .. failed)
     T.clear()
+    local after = T.onBuilt
+    T.onBuilt = nil
+    if after and missing + failed == 0 then return after() end
     T.say(missing + failed == 0 and "Площадка готова. Правая кнопка мыши: меню «Тест крови»" or "Площадка построена не полностью, пришлите console.txt")
 end
 

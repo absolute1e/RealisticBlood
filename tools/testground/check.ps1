@@ -11,7 +11,7 @@ $classes = 'zombie.core.Core', 'zombie.SandboxOptions', 'zombie.SandboxOptions$E
     'zombie.iso.objects.IsoDeadBody', 'zombie.characters.IsoPlayer', 'zombie.characters.IsoZombie', 'zombie.inventory.types.HandWeapon', 'zombie.inventory.InventoryItem', 'zombie.inventory.ItemContainer',
     'zombie.vehicles.BaseVehicle', 'zombie.vehicles.VehiclePart',
     # what those inherit from
-    'zombie.iso.IsoMovingObject', 'zombie.characters.IsoGameCharacter', 'zombie.characters.IsoLivingCharacter', 'zombie.config.EnumConfigOption', 'zombie.config.IntegerConfigOption', 'zombie.vehicles.VehiclePartOwner'
+    'zombie.iso.IsoMovingObject', 'zombie.characters.IsoGameCharacter', 'zombie.characters.IsoLivingCharacter', 'zombie.config.EnumConfigOption', 'zombie.config.IntegerConfigOption', 'zombie.vehicles.VehiclePartOwner', 'zombie.Lua.ModStorage', 'zombie.Lua.LuaManager$GlobalObject$LuaFileWriter', 'java.io.BufferedReader', 'zombie.iso.IsoWorld'
 $inherits = @{ IsoPlayer = 'IsoLivingCharacter', 'IsoGameCharacter', 'IsoMovingObject', 'IsoObject'; IsoZombie = 'IsoGameCharacter', 'IsoMovingObject', 'IsoObject'; IsoTree = , 'IsoObject'; IsoWindow = , 'IsoObject'
     IsoThumpable = , 'IsoObject'; IsoDeadBody = 'IsoMovingObject', 'IsoObject'; HandWeapon = , 'InventoryItem'; BaseVehicle = 'IsoMovingObject', 'IsoObject', 'VehiclePartOwner'; EnumSandboxOption = 'EnumConfigOption', 'IntegerConfigOption' }
 # method names differ by case (AddItem, addItem), and the tables of PowerShell do not see that by themselves
@@ -66,7 +66,7 @@ $utf = New-Object Text.UTF8Encoding($false)
 [IO.File]::WriteAllText("$out\check.lua", $used.Replace('openOut("SITE")', "openOut(`"$($out.Replace('\', '/'))/site.txt`")"), $utf)
 # global functions of the game: name and number of arguments
 $lm = [IO.File]::ReadAllText("$p\src-42.23\other\zombie\Lua\LuaManager.java")
-foreach ($g in @(@('addZombiesInOutfit', 18), @('addVehicleDebug', 4), @('getSprite', 1), @('getMouseX', 0), @('getMouseY', 0), @('instanceof', 2), @('isClient', 0), @('getSandboxOptions', 0), @('getClimateManager', 0), @('getGameTime', 0), @('getPlayer', 0), @('getCell', 0))) {
+foreach ($g in @(@('addZombiesInOutfit', 18), @('addVehicleDebug', 4), @('getSprite', 1), @('getMouseX', 0), @('getMouseY', 0), @('instanceof', 2), @('isClient', 0), @('getSandboxOptions', 0), @('getClimateManager', 0), @('getGameTime', 0), @('getPlayer', 0), @('getCell', 0), @('getModStorage', 0), @('getTimestampMs', 0), @('doChallenge', 1), @('createWorld', 1), @('forceChangeState', 1), @('getWorld', 0), @('ZombRand', 1))) {
     $fits = $false
     foreach ($m in [regex]::Matches($lm, "@LuaMethod\(name = `"$($g[0])`", global = true\)\s+public [^(]*\(([^)]*)\)")) { $a = $m.Groups[1].Value -replace '<[^<>]*>', ''; $n = if ($a.Trim()) { $a.Split(',').Count } else { 0 }; if ($n -eq $g[1]) { $fits = $true } }
     if (-not $fits) { "FAIL the game has no $($g[0]) with $($g[1]) arguments" }
