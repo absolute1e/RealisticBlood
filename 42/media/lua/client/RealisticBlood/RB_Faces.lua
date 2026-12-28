@@ -57,14 +57,17 @@ end
 local function addRun(h, volume, delay, du, dz, born)
     if running >= MOST_RUNNING then return end
     local m = newMark(h, "trail", Shapes.pick(Shapes.sheets.trail), 0.03, 0.03, false, du, dz, 0, born)
-    local field = m.axis == 1 and "y" or "x"
-    if m.from then m[field] = max(m.from + 0.04, m[field]) end
-    if m.to then m[field] = min(m.to - 0.04, m[field]) end
     if m.wall then
-        -- it may have come to the next tile, where the wall can have a window
-        m.tile = RB.tile(m.axis == 1 and h.tile.x or floor(m.x), m.axis == 1 and floor(m.y) or h.tile.y, h.tile.z)
-        m.bottom, m.hang = endOf(m.tile, m.axis, m[field], m.z)
+        -- it may have come to the next tile, where the wall can have a window, or around a corner
+        local tile, axis, x, y = Shapes.wallAt(h.tile, h.axis, h.x, h.y, h.axis == 1 and m.y or m.x)
+        if not tile then return end
+        m.tile, m.axis, m.x, m.y = tile, axis, x, y
+        m.bottom, m.hang = endOf(tile, axis, axis == 1 and y or x, m.z)
         if not m.bottom then return end
+    else
+        local field = m.axis == 1 and "y" or "x"
+        if m.from then m[field] = max(m.from + 0.04, m[field]) end
+        if m.to then m[field] = min(m.to - 0.04, m[field]) end
     end
     if m.z - m.bottom < 0.02 then return end
     startRun(m, volume, delay)
@@ -141,7 +144,10 @@ end
 -- The images of a mark.
 function Faces.pieces(m)
     if m.kind ~= "run" then
-        if not m.pieces then m.pieces = Shapes.onWall(m.tile, m.axis, m.x, m.y, m.z, m.along, m.across, m.angle, m.flip, m) end
+        if not m.pieces then
+            m.pieces = Shapes.onWall(m.tile, m.axis, m.x, m.y, m.z, m.along, m.across, m.angle, m.flip, m)
+            for i = 1, #m.pieces do m.pieces[i].mark = m end
+        end
         return m.pieces
     end
     -- a run of an older version

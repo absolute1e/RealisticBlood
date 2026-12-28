@@ -6,7 +6,7 @@ local function wall(axis,z) for i=94,107 do World.walls[(axis==1 and "W98,"..i o
 local function at(axis,u,h,z) z=z or 0 local probe=R.Path.newEnd() local x,y=axis==1 and 98.6 or u,axis==1 and u or 98.6 R.Path.trace(probe,R.tile(math.floor(x),math.floor(y),z),x,y,z+h+R.Path.FALL*0.01,axis==1 and -6 or 0,axis==1 and 0 or -6,0,nil,true) assert(probe.what=="face" or World.anyEnd,"no wall: "..probe.what) return probe end
 local function runs(kind) local t={} R.Store.each(false,function(m) if m.kind==(kind or "trail") then t[#t+1]=m end end) return t end
 local Q={} local real=Renderer.renderPoly Renderer.renderPoly=function(s,t,x1,y1,x2,y2,x3,y3,x4,y4,...) Q[#Q+1]={t.path,x1+CAMX,y1+CAMY,x3+CAMX,y3+CAMY,...} return real(s,t,x1,y1,x2,y2,x3,y3,x4,y4,...) end
-local function count(what) Q={} fire("RenderOpaqueObjectsInWorld",0,1,1,0) local n=0 for _,q in ipairs(Q) do if string.find(q[1],what) then n=n+1 end end return n end
+local function count(what) Q={} fire("RenderOpaqueObjectsInWorld",0,1,1,0) fire("OnPostRender") local n=0 for _,q in ipairs(Q) do if string.find(q[1],what) then n=n+1 end end return n end
 local function start(axis,z) clear() if z then World.upper=true end wall(axis,z) run(.2) Player.x=100.5 Player.y=100.5 Player.z=z or 0 end
 
 -- 5. an empty window: no blood in the hole, over it the run ends at the frame; glass that breaks takes its blood along; a door that opens too

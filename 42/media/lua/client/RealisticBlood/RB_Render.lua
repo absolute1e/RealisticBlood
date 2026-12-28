@@ -100,7 +100,7 @@ end
 -- hole: it is on the glass of a window.
 local frameNow, levelNow, playerNow = 0, 0, 0
 
-local function wallGone(tile, axis, hole)
+local function wallGone(tile, axis, hole, p)
     if tile.wallsAt ~= frameNow then
         tile.wallsAt = frameNow
         local square = tile.square
@@ -110,7 +110,15 @@ local function wallGone(tile, axis, hole)
     if tile.cut == 3 or tile.cut == (axis == 1 and 2 or 1) then return true end
     if tile[axis] == 0 then tile[axis] = RB.edgeNow(tile, axis) or false end
     local edge = tile[axis]
-    return not edge or hole and edge.hole == "open"
+    if not edge or hole and edge.hole == "open" then return true end
+    if p and p.hole ~= edge.hole and p.mark and p.mark.wall and not p.mark.gone then
+        -- the window was broken or opened, or has got a new pane: the blood is laid on it anew
+        local m = p.mark
+        m.pieces = nil
+        for _, set in pairs(m.chunk.views) do set.nextAt = 0 end
+        return true
+    end
+    return false
 end
 
 -- True if a floor above lies over this tile in the picture: one level up is three tiles down the screen.
@@ -147,8 +155,9 @@ local function put(layer, sheet, cell, pieces, r, g, b, a, player)
                 e = {}
                 list[n] = e
             end
-            e.t, e.p, e.light, e.side, e.glass = texture, p, light, side, glass
+            e.t, e.p, e.light, e.side, e.glass, e.late = texture, p, light, side and (p.axis or side), glass, p.late
             e.r0, e.g0, e.b0, e.a = r, g, b, a
+            if p.late then target.late = true end
             if layer >= FLOOR then e.r, e.g, e.b = r * light.fr, g * light.fg, b * light.fb else e.r, e.g, e.b = r * light.r, g * light.g, b * light.b end
             e.u1, e.v1, e.u2, e.v2 = u + p.u1 * du, v + p.v1 * dv, u + p.u2 * du, v + p.v2 * dv
             e.u3, e.v3, e.u4, e.v4 = u + p.u3 * du, v + p.v3 * dv, u + p.u4 * du, v + p.v4 * dv
@@ -194,7 +203,8 @@ local function addPart(m, part, x, y, w, h, u, v, uw, vh, a, light)
     m.pieces = m.pieces or {}
     local p = m.pieces[part]
     if not p then
-        p = { tile = m.tile, x = m.x + 0.06, y = m.y + 0.06, z = m.z }      -- in front of its upper end, the nearest point
+        local above = m.onWindow and 0.2 or 0.1
+        p = { tile = m.tile, x = m.x + above, y = m.y + above, z = m.z }      -- in front of its upper end, the nearest point
         m.pieces[part] = p
     end
     p.x1, p.y1, p.x2, p.y2, p.x3, p.y3, p.x4, p.y4 = x, y, x + w, y, x + w, y + h, x, y + h
@@ -206,7 +216,8 @@ local function addPart(m, part, x, y, w, h, u, v, uw, vh, a, light)
         e = {}
         list[n] = e
     end
-    e.t, e.p, e.light, e.side, e.glass = texture, p, light, side, glass
+    e.t, e.p, e.light, e.side, e.glass, e.late = texture, p, light, side, glass, m.onWindow
+    if m.onWindow then target.late = true end
     e.r0, e.g0, e.b0, e.a = a, a, a, a
     e.r, e.g, e.b = a * light.fr, a * light.fg, a * light.fb
     e.u1, e.v1, e.u2, e.v2 = u / 1024, v / 256, (u + uw) / 1024, v / 256
@@ -258,7 +269,8 @@ local function near(x, y, px, py)
     return abs(dx - dy) < halfWide and abs(dx + dy) < halfHigh
 end
 
-local function drawAll(list)
+-- late: only what belongs to windows, otherwise all but that.
+local function drawAll(list, late)
     local count = list.n
     if count == 0 then return end
     local north, renderer = IsoDirections.N, getRenderer()
@@ -269,7 +281,7 @@ local function drawAll(list)
         local e = list[i]
         local p = e.p
         local x1, y1, x3, y3 = p.x1 + sx, p.y1 + sy, p.x3 + sx, p.y3 + sy
-        if not (e.side and wallGone(p.tile, e.side, e.glass)) and (x1 > -40 or x3 > -40) and (x1 < right or x3 < right) and (y1 > -40 or y3 > -40) and (y1 < low or y3 < low) then
+        if (e.late == true) == (late == true) and not (e.side and wallGone(p.tile, e.side, e.glass, p)) and (x1 > -40 or x3 > -40) and (x1 < right or x3 < right) and (y1 > -40 or y3 > -40) and (y1 < low or y3 < low) then
             drawn = drawn + 1
             anchor:render(carrier, p.x, p.y, p.z, north, 0, 0, clear, false)
             renderer:renderPoly(e.t, x1, y1, p.x2 + sx, p.y2 + sy, x3, y3, p.x4 + sx, p.y4 + sy,
@@ -280,10 +292,10 @@ local function drawAll(list)
 end
 
 -- The pictures of the layers GRASS and TRAIL are multiplied by their strength already.
-local function drawList(list, layer)
-    if layer ~= GRASS and layer ~= TRAIL or list.n == 0 then return drawAll(list) end
+local function drawList(list, layer, late)
+    if layer ~= GRASS and layer ~= TRAIL or list.n == 0 then return drawAll(list, late) end
     getRenderer():glBlendFunc(1, 771)
-    drawAll(list)
+    drawAll(list, late)
     getRenderer():glBlendFunc(770, 771)
 end
 
@@ -401,9 +413,13 @@ local function putFace(m, pi)
     side = m.wall and m.axis or nil
     if m.wall and not m.glassAt then
         local edge = RB.edgeNow(m.tile, m.axis)
-        m.glassAt = edge and RB.inHole(edge, m.axis == 1 and m.y - m.tile.y or m.x - m.tile.x, m.z - m.tile.z) and "glass" or "wall"
+        local u, h = m.axis == 1 and m.y - m.tile.y or m.x - m.tile.x, m.z - m.tile.z
+        -- a run that comes down over the glass counts as well
+        local on = edge and edge.hole and not RB.besideHole(u) and h > RB.HOLE_LOW and (m.kind == "trail" and not m.hang or h < RB.HOLE_HIGH)
+        m.glassAt, m.onWindow = on and "glass" or "wall", edge ~= nil and edge.hole ~= nil
     end
-    glass = m.glassAt == "glass"
+    -- other marks are cut at an empty window by themselves
+    glass = m.glassAt == "glass" and (m.kind == "trail" or m.kind == "run")
     if m.kind == "trail" then
         local left = putTrail(m, pi)
         side, glass = nil, false
@@ -492,6 +508,7 @@ local function make(c, set, pi, level)
     set.built, set.at, set.nextAt = c.version, RB.now, NEVER
     set.lightAt = RB.now + LIGHT_EVERY * RB.rnd(0.8, 1.2)
     for i = 1, LAYERS do set[i].n = 0 end
+    set.late = false
     for tile in pairs(tints) do tints[tile] = nil end
     set.n = 0
     Store.tidy(c)
@@ -564,7 +581,7 @@ local function restsAt(m)
 end
 
 local function makeLive(view, pi)
-    target, live.level = live, view.pz
+    target, live.level, live.late = live, view.pz, false
     for i = 1, LAYERS do live[i].n = 0 end
     local list = Store.live()
     local laying = 6        -- marks to be laid on the map in this frame at most: it is the costly part
@@ -792,17 +809,44 @@ local function drawDrop(d, pi)
         AIR[1] * light.r, AIR[2] * light.g, AIR[3] * light.b, 0.95, 0.05)
 end
 
+-- Blood on windows: the game has drawn them only now.
+local ON_WALLS = { FACE, FACE_SMALL, TRAIL }
+local function drawWindows(pi)
+    local view = views[pi]
+    if not view then return end
+    for k = 1, 3 do
+        local layer = ON_WALLS[k]
+        for i = 1, #view.chunks do
+            local set = view.chunks[i].views[pi]
+            if set and set.late then drawList(set[layer], layer, true) end
+        end
+        if live.late then drawList(live[layer], layer, true) end
+    end
+end
+
+local function anyWindows(pi)
+    local view = views[pi]
+    if not view then return false end
+    if live.late then return true end
+    for i = 1, #view.chunks do
+        local set = view.chunks[i].views[pi]
+        if set and set.late then return true end
+    end
+    return false
+end
+
 function Render.air()
     Meter.start()
     local air = RB.Drops.air()
     local count = #air
-    local player = count > 0 and getPlayer()
-    if player then
+    local player = getPlayer()
+    if player and (count > 0 or anyWindows(player:getPlayerNum())) then
         prepare()
         local pi, px, py, pz = player:getPlayerNum(), player:getX(), player:getY(), floor(player:getZ() + 0.01)
         measureScreen(pi)
         measureCamera(pi)
         begin()
+        drawWindows(pi)
         local far = zoomNow > FAR_ZOOM
         -- mist first, then the threads and drops in front of it
         for pass = 1, 2 do

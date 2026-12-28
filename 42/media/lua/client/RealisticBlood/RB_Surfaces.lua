@@ -170,7 +170,7 @@ function RB.edgeNow(tile, axis)
     return edge
 end
 
-RB.HOLE_LOW = HOLE_LOW
+RB.HOLE_LOW, RB.HOLE_SIDE = HOLE_LOW, HOLE_SIDE
 function RB.besideHole(along) return along <= HOLE_SIDE or along >= 1 - HOLE_SIDE end
 
 -- Blood on the floor stops at walls, closed doors and solid fences, and runs under see-through ones.

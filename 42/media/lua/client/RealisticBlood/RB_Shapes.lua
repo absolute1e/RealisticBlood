@@ -346,17 +346,119 @@ local METRES = 2.45   -- in one floor level
 Shapes.METRES = METRES
 
 local plane = 0
-local function lookingEast(p, q) return plane, p, q / METRES end
-local function lookingSouth(p, q) return p, plane, q / METRES end
+
+-- The wall of a tile on its west side (axis 1) or north side (axis 2): what stands there if blood can lie on it, or nil.
+local function wallOf(tile, axis)
+    local edge = RB.edge(tile, RB.tile(tile.x - (axis == 1 and 1 or 0), tile.y - (axis == 1 and 0 or 1), tile.z))
+    if edge and edge.wall and not edge.mesh then return edge end
+    return nil
+end
+
+-- A wall as if it were unrolled into one plane. u is the place along the wall the mark was made on; each part of it, one tile long, is found by its number, counted from
+-- there. Around a corner the wall goes on with the other axis: of two walls that meet, both are seen if one looks south and the other east.
+-- Gives tile, axis, and how a place u on it is found: along = sign * u + shift, plane: where the wall stands. Nil where the wall ends.
+-- outer: the last step went around an outer corner.
+local part = { tile = nil, axis = 0, sign = 1, shift = 0, plane = 0, edge = nil, outer = false }
+local function partOf(tile, axis, plane, number)
+    local start = axis == 1 and tile.y or tile.x
+    part.tile, part.axis, part.sign, part.shift, part.plane, part.edge, part.outer = tile, axis, 1, 0, plane, wallOf(tile, axis), false
+    if not part.edge then return nil end
+    local step = number > 0 and 1 or -1
+    for k = step, number, step do
+        local now, way = part.tile, part.axis
+        part.outer = false
+        local to = way == 1 and now.y or now.x
+        -- which end of this part the unrolled wall goes on at
+        local up = (part.sign > 0) == (step > 0)
+        local straight = RB.tile(now.x + (way == 2 and (up and 1 or -1) or 0), now.y + (way == 1 and (up and 1 or -1) or 0), now.z)
+        local u = start + (step > 0 and k or k + 1)      -- the edge between the two parts
+        local inside = part.plane - (way == 1 and now.x or now.y)     -- how far the face is off the edge of the tile
+        if not up and wallOf(now, 3 - way) then
+            -- into a corner: the other wall of the same tile
+            part.axis, part.plane = 3 - way, to + inside
+            part.sign, part.shift = -part.sign, (way == 1 and now.y or now.x)
+            part.shift = (part.axis == 1 and now.y or now.x) - part.sign * u
+        elseif wallOf(straight, way) and not (up and RB.edge(now, straight)) then part.tile = straight
+        elseif up and not RB.edge(now, straight) then
+            -- around an outer corner
+            local other = RB.tile(now.x + (way == 2 and 1 or -1), now.y + (way == 2 and -1 or 1), now.z)
+            if not wallOf(other, 3 - way) then return nil end
+            part.tile, part.axis, part.plane, part.outer = other, 3 - way, to + 1 + inside, true
+            part.sign = -part.sign
+            part.shift = (part.axis == 1 and other.y or other.x) + 1 - part.sign * u
+        else return nil end
+        part.edge = wallOf(part.tile, part.axis)
+    end
+    return part
+end
+
+-- The same for one place u: the tile and the axis of the wall there, x and y. Nil if there is no wall.
+function Shapes.wallAt(tile, axis, x, y, u)
+    local start = axis == 1 and tile.y or tile.x
+    local w = partOf(tile, axis, axis == 1 and x or y, floor(u) - start)
+    if not w then return nil end
+    local along = w.sign * u + w.shift
+    return w.tile, w.axis, w.axis == 1 and w.plane or along, w.axis == 1 and along or w.plane
+end
+
+local sign, shift = 1, 0
+local OFF = 0.035
+local function lookingEast(p, q) return plane, sign * p + shift, q / METRES end
+local function lookingSouth(p, q) return sign * p + shift, plane, q / METRES end
+
+-- One part of a picture on a wall, between the places u0 and u1 and the heights low and high.
+local function addPart(list, tile, axis, u0, u1, low, high, above, late, hole)
+    cutBox(shape, tilePart, u0, u1, low * METRES, high * METRES)
+    if tilePart.n < 3 then return end
+    local from = #list
+    addStrips(list, tilePart, sign, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, WALL_STRIP, above)
+    for i = from + 1, #list do list[i].axis, list[i].late, list[i].hole = axis, late, hole end
+end
 
 -- Lays a picture on a face that looks east (axis 1, x is fixed) or south (axis 2, y is fixed). u: place along
--- the face in tiles, z: height in levels; along and across are in metres. m: from, to, bottom, top (ends of the face).
+-- the face in tiles, z: height in levels; along and across are in metres. m: wall, and for other things from, to, bottom, top (ends of the face).
+-- On a wall it goes on over the edges of the tiles, around corners, over the frames of windows and over their glass. Only an empty window has nothing to lie on.
+-- Pieces that belong to a window have late = true: the game draws windows after the rest of the world, and their blood has to come after them.
 function Shapes.onWall(tile, axis, x, y, z, along, across, angle, flip, m)
     local list = {}
     local u = axis == 1 and y or x
-    plane = axis == 1 and x or y
     set(shape, u, z * METRES, along, across, cos(angle), sin(angle), flip)
-    cutBox(shape, tilePart, m.from or -99999999, m.to or 99999999, m.bottom * METRES, (m.top or 99) * METRES)
-    addStrips(list, tilePart, 1, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, WALL_STRIP, ON_WALL)
+    if not m.wall then
+        plane, sign, shift = axis == 1 and x or y, 1, 0
+        addPart(list, tile, axis, m.from or -99999999, m.to or 99999999, m.bottom, m.top or 99, ON_WALL)
+        return list
+    end
+    local low, high = nearest(shape, 1, 0)
+    local start = axis == 1 and tile.y or tile.x
+    local wall = axis == 1 and x or y
+    for number = floor(low) - start, floor(high) - start do
+        -- blood lies a little in front of the wall: at an outer corner both sides reach that much further, or the edge between them stays clean
+        local over0, over1 = 0, 0
+        if number >= 0 and number < floor(high) - start then
+            local w = partOf(tile, axis, wall, number + 1)
+            if w and w.outer then over1 = OFF end
+        end
+        if number <= 0 and number > floor(low) - start then
+            local w = partOf(tile, axis, wall, number - 1)
+            if w and w.outer then over0 = OFF end
+        end
+        local w = partOf(tile, axis, wall, number)
+        if w then
+            if w.outer and number > 0 then over0 = OFF elseif w.outer then over1 = OFF end
+            plane, sign, shift = w.plane, w.sign, w.shift
+            local on, way, edge = w.tile, w.axis, w.edge
+            local u0, u1, bottom, top = start + number - over0, start + number + 1 + over1, on.z, on.z + min(0.97, edge.top)
+            local hole = edge.hole
+            local above = hole and ON_WINDOW or ON_WALL
+            if hole ~= "open" then addPart(list, on, way, u0, u1, bottom, top, above, hole ~= nil, hole)
+            else
+                local side = RB.HOLE_SIDE
+                addPart(list, on, way, u0, u1, bottom, on.z + RB.HOLE_LOW, above, true, hole)
+                addPart(list, on, way, u0, u1, on.z + RB.HOLE_HIGH, top, above, true, hole)
+                addPart(list, on, way, u0, u0 + side, on.z + RB.HOLE_LOW, on.z + RB.HOLE_HIGH, above, true, hole)
+                addPart(list, on, way, u1 - side, u1, on.z + RB.HOLE_LOW, on.z + RB.HOLE_HIGH, above, true, hole)
+            end
+        end
+    end
     return list
 end
