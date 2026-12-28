@@ -1,0 +1,72 @@
+-- Connects the mod to the game's events.
+require "RealisticBlood/RB_Render"
+require "RealisticBlood/RB_Save"
+
+local RB = RealisticBlood
+local min = math.min
+
+local rainTimer = 0
+
+local function onTick()
+    local seconds = min(getGameTime():getMultipliedSecondsSinceLastUpdate(), 5)
+    if seconds <= 0 then return end
+    RB.now = RB.now + seconds
+    RB.updateVanilla(seconds)
+    rainTimer = rainTimer + seconds
+    if rainTimer > 2 then
+        rainTimer = 0
+        RB.raining = getClimateManager():isRaining()
+    end
+    -- Long frames and fast forward are simulated in slow motion instead of in one huge step.
+    local dt = min(seconds, 0.1)
+    RB.Wounds.update(dt)
+    RB.Drops.update(dt)
+    RB.Faces.update(dt)
+    RB.Fluid.update(dt)
+    RB.updateObjects(seconds)
+    RB.updateStains(seconds)
+end
+
+local function onSwing(player, weapon)
+    if instanceof(player, "IsoPlayer") and player:isLocalPlayer() then RB.hideVanilla(6) end
+end
+
+local function onTickEvenPaused()
+    if isGamePaused() then RB.restoreVanilla() end
+end
+
+-- The game saves through this function when the player goes to sleep.
+local vanillaSave = save
+function save(withCharacter)
+    RB.restoreVanilla()
+    return vanillaSave(withCharacter)
+end
+
+local function reset()
+    RB.Save.reset()
+    RB.restoreVanilla()
+    RB.resetCore()
+    RB.Wounds.reset()
+    RB.resetObjects()
+    RB.Faces.reset()
+    RB.Drops.reset()
+    RB.Fluid.reset()
+    RB.Render.reset()
+end
+
+Events.OnTick.Add(onTick)
+Events.OnTickEvenPaused.Add(onTickEvenPaused)
+Events.OnWeaponSwing.Add(onSwing)
+Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon) RB.Wounds.onHit(attacker, target, weapon) end)
+Events.OnZombieDead.Add(function(zombie) RB.Wounds.onDeath(zombie) end)
+Events.OnDeadBodySpawn.Add(function(body) RB.Wounds.onBody(body) end)
+Events.RenderOpaqueObjectsInWorld.Add(function(playerIndex) RB.Render.ground(playerIndex) end)
+Events.OnPostRender.Add(function() RB.Render.air() end)
+Events.OnPlayerDeath.Add(RB.restoreVanilla)
+Events.OnGameStart.Add(function()
+    reset()
+    RB.recoverVanilla()
+    RB.Save.read()
+end)
+Events.OnSave.Add(function() RB.Save.write() end)
+Events.OnMainMenuEnter.Add(reset)
