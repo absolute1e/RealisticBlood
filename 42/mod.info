@@ -3,5 +3,5 @@ id=RealisticBlood
 description=Blood with its own physics. Stabs and gunshots leave open wounds that pour, swings throw drops along the momentum of the blow, crushed heads spill puddles of different shapes, blood runs down walls and furniture, soaks into grass, carpet and snow, and the way a zombie dies decides whether it bleeds out.
 poster=poster.png
 icon=icon.png
-modversion=2.2.0
+modversion=2.2.1
 versionMin=42.20
