@@ -1,7 +1,9 @@
--- Draws the live blood: puddles and marks under the characters, drops in front of everything.
+-- Draws the live blood: puddles and marks under bodies and characters, drops in front of everything.
 require "RealisticBlood/RB_Wounds"
+require "RealisticBlood/RB_Bodies"
 
 local RB = RealisticBlood
+local Bodies = RB.Bodies
 local Render = {}
 RB.Render = Render
 
@@ -172,6 +174,7 @@ local function listCell(list, c, view)
     if c.tz > view.pz or not c.inWet or not near(c.x, c.y, view.px, view.py) then return end
     local light = RB.light(c.tile, view.player)
     if not light.seen then return end
+    Bodies.mark(list.zone, c.tile)
     local fresh = RB.Fluid.freshness(c)
     if c.s > (c.mat.look == "smooth" and 0.09 or 0.03) then listSoaked(list, c, light, fresh) end
     if c.v <= 0.06 then return end
@@ -252,6 +255,7 @@ local function listSpot(list, s, view)
     if s.tile.z > view.pz or not near(s.x, s.y, view.px, view.py) then return end
     local light = RB.light(s.tile, view.player)
     if not light.seen then return end
+    Bodies.mark(list.zone, s.tile)
     local alpha = RB.Drops.spotAlpha(s)
     local lift = s.onObject and 0.12 or nil
     local mat = s.mat
@@ -293,6 +297,7 @@ local function listFace(list, m, view)
     if m.wall and (light.hidden == 3 or light.hidden == (m.axis == 1 and 2 or 1)) then return end
     local alpha = RB.Faces.alpha(m)
     if alpha <= 0 then return end
+    Bodies.mark(list.zone, m.tile)
     local old = drying(m.born)
     local r, g, b = (0.46 - 0.17 * old) * light.r, (0.022 + 0.01 * old) * light.g, 0.019 * light.b
     local lift = FACE_LIFT
@@ -339,14 +344,17 @@ local LAYERS = {
     { items = function(view) return view.thick end, add = listTop },
 }
 
-local function newList() return { n = 0 } end
+-- zone: where the blood of the list is, to find the bodies that lie in it
+local function newList() return { n = 0, zone = Bodies.newZone() } end
 
 local function startBuild(view)
     local busy = view.changes ~= RB.Fluid.changes
     local all = #RB.Faces.marks() + #RB.Drops.spots() + #RB.Fluid.wet() * 4
     view.portion = max(MIN_ITEMS, math.ceil(all / (busy and FRAMES_BUSY or FRAMES_QUIET)))
     view.at, view.changes, view.removed = RB.now, RB.Fluid.changes, RB.removed
-    view.layer, view.next, view.thick, view.back.n = 1, 1, {}, 0
+    view.layer, view.next, view.thick = 1, 1, {}
+    view.back.n = 0
+    Bodies.clear(view.back.zone)
     measureScreen(view.player)
 end
 
@@ -376,6 +384,8 @@ end
 local function listLive(view)
     local live, since = view.live, view.frontAt
     live.n = 0
+    -- one common zone, or a body near both kinds of marks would be drawn once too often
+    live.zone = view.front.zone
     if RB.Faces.running() > 0 or RB.Faces.changed > since then
         local marks = RB.Faces.marks()
         for i = 1, #marks do
@@ -393,7 +403,7 @@ end
 local function groundLists(pi, player)
     local view = lists[pi]
     if not view then
-        view = { player = pi, front = newList(), back = newList(), live = newList(), layer = 0, at = -100, frontAt = -1, changes = -1 }
+        view = { player = pi, front = newList(), back = newList(), live = { n = 0 }, layer = 0, at = -100, frontAt = -1, changes = -1 }
         lists[pi] = view
         measureScreen(pi)
     end
@@ -461,6 +471,15 @@ function Render.ground(playerIndex)
     drawList(view.front)
     drawList(view.live)
     finish()
+    Bodies.draw(view.front.zone, playerIndex, floor(player:getZ()), near, view.px, view.py)
+end
+
+-- A body has just become a picture on the floor.
+function Render.bodySpawned(body)
+    for _, view in pairs(lists) do
+        Bodies.spawned(view.front.zone, body)
+        Bodies.spawned(view.back.zone, body)
+    end
 end
 
 function Render.air()
