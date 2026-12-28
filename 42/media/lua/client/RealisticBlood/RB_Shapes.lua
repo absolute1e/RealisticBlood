@@ -27,8 +27,7 @@ Shapes.sheets = {
     run = sheet("run", 256, 2048, 32, 128, 8),
     mist = sheet("mist", 2048, 2048, 128, 128, 12),
     haze = sheet("haze", 2048, 2048, 128, 128, 12),     -- the same clouds as in "mist", denser, multiplied by their strength: see drawPuff
-    thread = sheet("thread", 512, 1024, 64, 32, 12),
-    long = sheet("long", 1024, 2048, 128, 64, 12),
+    strand = sheet("strand", 128, 64, 32, 16, 16),      -- what strings and splashes in the air are made of, by tools/strand.py
     bits = sheet("bits", 256, 32, 32, 16, 16),
     flesh = sheet("flesh", 128, 32, 32, 32, 3),
 }
