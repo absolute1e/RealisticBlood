@@ -288,7 +288,7 @@ function T.RemovePlayer() end
 
 Events.OnChallengeQuery.Add(function()
     addChallenge(T)
-    T.name = "Realistic Blood: полигон"
+    T.name = T.gameMode      -- the game uses the name as the mode for a moment, so it has to be one that can be a folder
     T.description = "Площадка для проверки мода Realistic Blood: асфальт, трава, доски, плитка, бетон, ковёр, стена, забор, окно, второй этаж и машина. Отдельное сохранение, обычные игры не затрагивает."
 end)
 
