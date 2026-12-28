@@ -5,7 +5,7 @@
 RealisticBloodTest = RealisticBloodTest or {}
 local T = RealisticBloodTest
 
-T.VERSION = "1.1"
+T.VERSION = "1.2"
 T.id = "RealisticBloodTest"
 T.gameMode = "Realistic Blood Test"
 T.world = "Muldraugh, KY"
@@ -267,6 +267,8 @@ function T.setNight(night)
 end
 
 function T.calm()
+    local count = getSandboxOptions():getOptionByName("Zombies")
+    if count and count:getValue() == 6 then count:setValue(5) end
     option("ClimateCycle", 2)
     option("FogCycle", 2)
     getClimateManager():stopWeatherAndThunder()
@@ -275,7 +277,8 @@ end
 ---------------------------------------------------------------- the challenge
 
 function T.OnInitWorld()
-    SandboxVars.Zombies = 6
+    -- not 6, "none": then the game refuses to make any zombie, also those of the menu. With the multipliers at zero there are none of its own.
+    SandboxVars.Zombies = 5
     if SandboxVars.ZombieConfig then
         SandboxVars.ZombieConfig.PopulationMultiplier = 0
         SandboxVars.ZombieConfig.PopulationStartMultiplier = 0

@@ -48,7 +48,7 @@ $lua = (Get-ChildItem "$root\tools\testground\RealisticBloodTest" -Recurse -Filt
 $events = [IO.File]::ReadAllText("$p\src-42.23\other\zombie\Lua\LuaEventManager.java")
 $null = $s.AppendLine('EVENTS={' + (([regex]::Matches($lua, 'Events\.(\w+)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique | Where-Object { $events.Contains("`"$_`"") } | ForEach-Object { "['$_']=true" }) -join ',') + '}')
 $options = [IO.File]::ReadAllText("$p\src-42.23\map\zombie\SandboxOptions.java")
-$null = $s.AppendLine('OPTIONS={' + (('DayNightCycle', 'ClimateCycle', 'FogCycle' | Where-Object { $options.Contains("`"$_`"") } | ForEach-Object { "['$_']=true" }) -join ',') + '}')
+$null = $s.AppendLine('OPTIONS={' + (('DayNightCycle', 'ClimateCycle', 'FogCycle', 'Zombies' | Where-Object { $options.Contains("`"$_`"") } | ForEach-Object { "['$_']=true" }) -join ',') + '}')
 $tiles = New-Object Collections.Generic.HashSet[string]
 foreach ($l in [IO.File]::ReadLines("$p\tiles.txt")) { $null = $tiles.Add($l.Split('|')[0].Trim()) }
 $need = @([regex]::Matches($lua, '"((?:blends|floors|walls|fencing|fixtures|carpentry)_\w+?_\d+)"') | ForEach-Object { $_.Groups[1].Value })
@@ -74,7 +74,9 @@ foreach ($g in @(@('addZombiesInOutfit', 18), @('addVehicleDebug', 4), @('getSpr
 $ErrorActionPreference = 'Continue'   # what the Lua machine writes about errors is no reason to stop
 [Console]::OutputEncoding = $utf
 Push-Location "$root\tools\bench"   # stdlib.lua lies there
-& "$p\jdk\bin\java.exe" -cp out Host 'C:/RealisticBlood/tools/testground/RealisticBloodTest/42/media/lua/client' "$out/classes.lua" "$out/api.lua" "$out/check.lua" 2>$null | Where-Object { $_ -notmatch '^\s+at |^ERR dumping|^-+$|^STACK TRACE|^se\.krka|^java\.lang' } | Select-Object -First 60 | ForEach-Object { $_.Substring(0, [math]::Min(420, $_.Length)) }
+$first = & "$p\jdk\bin\java.exe" -cp out Host 'C:/RealisticBlood/tools/testground/RealisticBloodTest/42/media/lua/client' "$out/classes.lua" "$out/api.lua" "$out/check.lua" 2>$null | Where-Object { $_ -notmatch '^\s+at |^ERR dumping|^-+$|^STACK TRACE|^se\.krka|^java\.lang' } | Select-Object -First 60 | ForEach-Object { $_.Substring(0, [math]::Min(420, $_.Length)) }
+$first
+if (-not ($first -match 'all of the test ground|^FAIL')) { 'FAIL the checks of the test ground did not run to the end' }
 # the real blood mod with the button that cleans; the parts of the test ground are given by name, so what they require is passed over
 [IO.File]::WriteAllText("$out\pass.lua", 'local r=require require=function(m) if string.find(m,"RealisticBloodTest",1,true) then return end return r(m) end', $utf)
 $rbt = "$root/tools/testground/RealisticBloodTest/42/media/lua/client/RealisticBloodTest".Replace('\', '/')
