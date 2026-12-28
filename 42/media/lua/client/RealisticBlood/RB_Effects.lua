@@ -293,11 +293,10 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         local reach = (2.4 + 1.3 * near) * short
         remember(x, y, z, dx, dy, reach, o.at)
         puff(ox, oy, z, dx * 2.4, dy * 2.4, size, 0.9)
-        -- one more cloud as a rule, sometimes none or two
-        local more = near > 0.4 and RB.rnd(0, 1) or 0
-        for i = 1, more > 0.8 and 2 or more > 0.2 and 1 or 0 do
-            local fast = RB.rnd(2.6, 5)
-            puff(ox, oy, max(o.tile.z + 0.03, z - RB.rnd(-0.03, 0.05)), dx * fast + RB.bell() * 1.6, dy * fast + RB.bell() * 1.6, size * RB.rnd(0.5, 0.9), RB.rnd(0.5, 0.74), 0.02 * i)
+        -- one more cloud a little further on, as a rule
+        if near > 0.4 and RB.chance(0.9) then
+            local fast = RB.rnd(3.4, 4.2)
+            puff(ox, oy, max(o.tile.z + 0.03, z - 0.02), dx * fast + RB.bell(), dy * fast + RB.bell(), size * RB.rnd(0.62, 0.78), RB.rnd(0.56, 0.68), 0.02)
         end
         fan(ox, oy, z, dx, dy, tilt, of(2.5, 3), 1.3 * open, 1.0 * high, 0.7, 1.15, 3 + floor(RB.rnd(0, 1 + 2 * near)), 0.03, n1 and 2)
         comeDown(x, y, z, dx, dy, reach, of(0.4, 5.9), of(1.2, 6.8), of(1.5, 3), 0.32 * wide, of(1, 2), 0.9 + 0.35 * near, o.chr, behind)
