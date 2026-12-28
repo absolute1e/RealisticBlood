@@ -166,8 +166,8 @@ if want('run'):
         sh.put(k*32,15*128,A*.85,dryluma(D,noise(rng,256,64,12)))
     sh.save()
 if want('mist'):
-    sh=Sheet('mist',2048,1536); X,Y=grid(128,128)
-    for k in range(MORE):
+    sh=Sheet('mist',1024,2048); X,Y=grid(128,128)
+    for k in range(8):
         rng=np.random.default_rng(500+k); N1=noise(rng,256,256,52,4); N2=noise(rng,256,256,20,4); N3=noise(rng,256,256,5,2)
         W1,W2=(noise(rng,256,256,38,4)-.5)*70,(noise(rng,256,256,38,4)-.5)*70; iy,ix=np.mgrid[0:256,0:256]; wy,wx=np.clip(iy+W1,0,255).astype(int),np.clip(ix+W2,0,255).astype(int); N1,N2=N1[wy,wx],N2[wy,wx]
         e=(blob(rng,X,Y,rng.uniform(-4,4),rng.uniform(-4,4),1,.34,rng.uniform(1,1.4),rng.uniform(0,3),5)+1)/50
@@ -182,10 +182,10 @@ if want('mist'):
             f=base+(N2-.5)*(.45+.85*max(0,(t-.3)))
             A=peak*np.clip((f-th)/soft,0,1)**1.15*(.38+.95*N2)*rim*(.8+.4*N3)
             dt=smooth(.5-dots/1.5)*np.clip((t*3.4-when)/.25,0,1)*np.clip((.96-t)/.4-when*.25,0,1)*.55
-            sh.put(*at(k,j,MORE,128,128,2048),np.clip(1-(1-np.clip(A,0,.56))*(1-dt),0,.75),np.clip(.9-.4*dt+.2*(N1-.5),0,1))
+            sh.put(*at(k,j,8,128,128,1024),np.clip(1-(1-np.clip(A,0,.56))*(1-dt),0,.75),np.clip(.9-.4*dt+.2*(N1-.5),0,1))
     sh.save()
-    # the same clouds for the mist in the air: denser, and white times their strength
-    a=np.round((1-(1-np.round(sh.a*51)/51)**1.9)*63)*4; p=os.path.join(OUT,'RB_haze.png'); Image.fromarray(np.dstack([a]*4).astype(np.uint8)).save(p,optimize=True); print('haze',os.path.getsize(p)//1024,'KB',flush=True)
+    # the same clouds, half as large, white times their strength: they take the green out of coloured ground (RB_Render: drawPuff)
+    a=np.round(sh.a*51)*5; a=np.round(a.reshape(a.shape[0]//2,2,a.shape[1]//2,2).mean((1,3))/4)*4; p=os.path.join(OUT,'RB_haze.png'); Image.fromarray(np.dstack([a]*4).astype(np.uint8)).save(p,optimize=True); print('haze',os.path.getsize(p)//1024,'KB',flush=True)
 if want('bits'):
     sh=Sheet('bits',256,32); X,Y=grid(32,16)
     for k in range(16):

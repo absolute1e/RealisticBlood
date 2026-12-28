@@ -176,7 +176,7 @@ Anchor=nil CAMX,CAMY=-959.6,5860.3
 IsoSpriteInstance={new=function(sp) return {setScale=function() end,render=function(s,obj,x,y,z,dir,ox,oy,c,prep) assert(MaskOff,"mask") assert(obj==Carrier and Carrier.out,"carrier") assert(c.a==0) assert(x==x and y==y and z==z) Anchor=x+y+2*z end} end}
 local function num(v) assert(type(v)=="number" and v==v and v>-1e8 and v<1e8,"bad number") return v end
 Blend=770 Renderer={glBlendFunc=function(_,a,b) assert(b==771) Blend=a end,glDepthMask=function(_,v) MaskOff=not v end,renderPoly=function(_,t,x1,y1,x2,y2,x3,y3,x4,y4,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4)
- assert(MaskOff and Anchor,"no anchor") Draws=Draws+1 if string.find(t.path,'RB_haze') then assert(Blend==774 or Blend==1,'blend') else assert((Blend==1)==(string.find(t.path,'RB_floor')~=nil or string.find(t.path,'RB_trail')~=nil) and Blend~=774,'blend') end num(x1) num(y4) num(x3) num(y2) num(v4) assert(a>0 and a<=1.001 and r<=1.5,"colour") assert(u1>=-0.001 and u1<=1.001 and v3>=-0.001 and v3<=1.001,"uv")
+ assert(MaskOff and Anchor,"no anchor") Draws=Draws+1 if string.find(t.path,'RB_haze') then assert(Blend==774,'blend') else assert((Blend==1)==(string.find(t.path,'RB_floor')~=nil or string.find(t.path,'RB_trail')~=nil) and Blend~=774,'blend') end num(x1) num(y4) num(x3) num(y2) num(v4) assert(a>0 and a<=1.001 and r<=1.5,"colour") assert(u1>=-0.001 and u1<=1.001 and v3>=-0.001 and v3<=1.001,"uv")
  if Record then emit("Y",t.path,x1+CAMX,y1+CAMY,x2+CAMX,y2+CAMY,x3+CAMX,y3+CAMY,x4+CAMX,y4+CAMY,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4,Anchor,Blend) end Anchor=nil end}
 function getCameraOffX() return CAMX end function getCameraOffY() return CAMY end
 function getPlayerScreenLeft() return 0 end function getPlayerScreenTop() return 0 end

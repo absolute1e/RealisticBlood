@@ -5,19 +5,20 @@ local RB = RealisticBlood
 
 -- look: "smooth" keeps blood on top with a clean edge, "soft" soaks it up through fibres, "ragged" breaks it up between
 -- blades or lumps. gloss: shine of wet blood. colours: only for snow, everything else has one of the two sets of RB.colours.
+-- tinted: ground of a strong colour, which would show through the mist (drawPuff).
 -- cover: the floor has pale joints that show through thin blood, so it is laid twice there (RB_Floor).
 -- marks: how well small marks show. seams: 1 = joints between boards, 2 = joints both ways.
 RB.MATERIALS = {
     Ceramic  = { look = "smooth", gloss = 1, marks = 1, seams = 2, cover = true },
     Tiles    = { look = "smooth", gloss = 0.6, marks = 0.95, cover = true },     -- tiles the game gives no material, see below
     Metal    = { look = "smooth", gloss = 1, marks = 1 },
-    Wood     = { look = "smooth", gloss = 0.8, marks = 1, seams = 1 },
+    Wood     = { look = "smooth", gloss = 0.8, marks = 1, seams = 1, tinted = true },
     Concrete = { look = "smooth", gloss = 0.6, marks = 0.95 },
-    Carpet   = { look = "soft", gloss = 0, marks = 0.85 },
-    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32 },
-    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6 },
+    Carpet   = { look = "soft", gloss = 0, marks = 0.85, tinted = true },
+    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32, tinted = true },
+    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6, tinted = true },
     Gravel   = { look = "ragged", gloss = 0.1, marks = 0.6 },
-    Sand     = { look = "soft", gloss = 0, marks = 0.7 },
+    Sand     = { look = "soft", gloss = 0, marks = 0.7, tinted = true },
     Snow     = { look = "soft", gloss = 0, marks = 0.9, colours = { wet = { 0.55, 0.025, 0.035 }, dry = { 0.36, 0.05, 0.05 }, drysmall = { 0.36, 0.05, 0.05 } } },
 }
 RB.MATERIALS.BrokenGlass = RB.MATERIALS.Ceramic
