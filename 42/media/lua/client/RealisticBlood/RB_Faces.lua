@@ -1,5 +1,5 @@
 -- Blood on upright surfaces: walls, doors, windows, fences, furniture, tree trunks. What hits them leaves an
--- uneven splash; now and then a drop gathers in it and creeps down to the floor. The thin trail it leaves becomes a part of the wall.
+-- uneven splash; drops gather in it and creep down. Most dry up half way, some come to the floor. The thin trail becomes a part of the wall.
 -- h is always the end of a flight (RB_Path) with what = "face".
 require "RealisticBlood/RB_Pools"
 
@@ -11,7 +11,17 @@ RB.Faces = Faces
 local min, max, floor, abs, sqrt = math.min, math.max, math.floor, math.abs, math.sqrt
 local PI = math.pi
 
-local MOST_RUNNING = 30      -- at the same time: each takes two images until it is down
+local MOST_RUNNING = 30      -- at the same time: a long one takes two images until it is down
+
+-- Two kinds of runs. "trail": long, comes to the foot of the wall and becomes a part of it (RB_trail.png, tools/trail.py), WIDTH is about half the thickness of each of
+-- its looks in pixels of the map (a floor level is 192 high). "run": short, the run of test G, drawn as it was there with the same picture (RB_run.png). It is only a pixel
+-- wide; as a part of the wall, which the game keeps in whole pixels, it would lose its shape.
+local WIDTH, LONG = { 0.74, 1.28, 0.9, 1.6, 0.8, 1.05, 1.42, 0.85, 1.15, 0.76, 1.5, 0.98 }, 12
+local FURTHEST = 0.55        -- floor levels, for a short one
+local function isShort(m) return m.kind == "run" end
+Faces.isShort = isShort
+-- the blood fills some 0.4 of the picture of a short one
+local function thickOf(m) return isShort(m) and m.along * 64 * 0.4 or WIDTH[m.look + 1] end
 
 local running = 0
 Faces.running = function() return running end
@@ -47,75 +57,319 @@ local function endOf(tile, axis, u, z)
     return tile.z, false
 end
 
-local function startRun(m, volume, delay)
-    m.volume, m.len, m.run, m.wait0, m.wait1, m.seed, m.appear, m.way, m.begun = volume, 0, true, delay, delay, RB.rnd(0, 100), 0.01, 0, RB.now
-    running = running + 1
-    return Store.add(m)
-end
+---------------------------------------------------------------- the lanes of the runs
+-- Every run has a lane of its own from its beginning to its end, as wide as its blot. No other run comes into it, whatever shot it is from, so there is always some
+-- wall between two of them. All in pixels of the map.
 
--- One splash feeds one run, sometimes two, seldom three, and they are never spaced like the teeth of a comb. True if there is no place for another one here.
--- Runs of earlier shots do not count, but nothing flows right beside them. drop: a single drop that hit the wall there.
-local SPLASH, DROP, RECENT = 0.75, 0.35, 6      -- tiles to each side, for a drop fewer: one beside the splash runs by itself; seconds
-local places = {}
-local function crowded(tile, axis, x, y, drop)
-    local c = Store.chunk(floor(tile.x / 8), floor(tile.y / 8), tile.z)
-    if not c then return false end
-    local n, here, apart = 0, axis == 1 and y or x, RB.rnd(0.1, 0.32)
-    for i = 1, #c.marks do
-        local m = c.marks[i]
-        if m.kind == "trail" and not m.gone and m.axis == axis and abs(axis == 1 and m.x - x or m.y - y) < 0.1 then
-            local there = axis == 1 and m.y or m.x
-            local d = abs(there - here)
-            if d < 0.09 then return true end
-            if m.begun and RB.now - m.begun < RECENT and d < (drop and DROP or SPLASH) then
-                n = n + 1
-                places[n] = there
-                if d < apart then return true end
+local function across(m) return (m.x - m.y) * 64 end
+local function height(m, z) return (m.x + m.y) * 32 - z * 192 end
+local function halfOf(m) return isShort(m) and 1.6 or 3.3 end      -- of the widest place: its blot and the drop in front
+local WALL_SEEN = 3        -- between two runs
+local OVER = 4             -- between the end of one and the beginning of another below it
+
+local near, nears = {}, 0          -- runs around a place, or single drops
+local drops, dropCount = {}, 0
+-- Finds them, between two heights. kind: "trail" for all runs, "spot" for drops.
+local function gather(x, y, low, high, kind)
+    nears = 0
+    local also = kind == "trail" and "run" or kind
+    for z = floor(low), floor(high) do
+        for cy = floor((y - 1) / 8), floor((y + 1) / 8) do
+            for cx = floor((x - 1) / 8), floor((x + 1) / 8) do
+                local c = Store.chunk(cx, cy, z)
+                local marks = c and c.marks
+                for i = 1, marks and #marks or 0 do
+                    local m = marks[i]
+                    if (m.kind == kind or m.kind == also) and m.axis and not m.gone and abs(m.x - x) + abs(m.y - y) < 1.2 then
+                        nears = nears + 1
+                        near[nears] = m
+                    end
+                end
             end
         end
     end
-    if n >= 3 or drop and n > 0 and not RB.chance(0.3) then return n > 0 end
-    if n == 2 then
-        -- the two gaps between three runs have to differ
-        local low, high = min(places[1], places[2]), max(places[1], places[2])
-        local one, two = high - low, here < low and low - here or here > high and here - high or here - low
-        if here > low and here < high then one = high - here end
-        if max(one, two) < 1.7 * min(one, two) then return true end
+end
+
+-- How far a run could go down from this place until it meets another one. 0: the place is taken. more: how much wider than needed the gap has to be.
+local function freeBelow(sx, top, long, half, more, me)
+    for i = 1, nears do
+        local m = near[i]
+        if m ~= me and abs(across(m) - sx) < (halfOf(m) + half + WALL_SEEN) * more then
+            local above, below = height(m, m.z), height(m, m.final or m.bottom)
+            if below + OVER > top and above - OVER < top + long then
+                if above - OVER <= top then return 0 end
+                long = above - OVER - top
+            end
+        end
+    end
+    return long
+end
+
+-- Where the picture of a drop reaches: half its width and height.
+local function spotBox(m)
+    local s, c = abs(math.sin(m.angle)), abs(math.cos(m.angle))
+    local tail = m.look >= 8 and m.look < 16 or m.look >= 20
+    local thick = m.across * (tail and 0.35 or 0.85)
+    return (m.along * 0.9 * c + thick * s) * 64, (m.along * 0.9 * s + thick * c) * 192 / Shapes.METRES
+end
+
+-- True if a run would go through a single drop on its way.
+local function overDrop(sx, top, long, own)
+    for i = 1, dropCount do
+        local m = drops[i]
+        if m ~= own then
+            local wide, high = spotBox(m)
+            local d = height(m, m.z) - top
+            if abs(across(m) - sx) < wide + 1 and d + high > 3 and d - high < long then return true end
+        end
     end
     return false
 end
 
--- A run below a point of a face. volume: size of the drop it leaves at the foot. delay: how long the drop gathers.
-local function addRun(h, volume, delay, du, dz, born, drop)
-    if running >= MOST_RUNNING then return end
-    local m = newMark(h, "trail", Shapes.pick(Shapes.sheets.trail), 0.03, 0.03, false, du, dz, 0, born)
-    if m.wall then
-        -- it may have come to the next tile, where the wall can have a window, or around a corner
-        local tile, axis, x, y = Shapes.wallAt(h.tile, h.axis, h.x, h.y, h.axis == 1 and m.y or m.x)
-        if not tile then return end
-        m.tile, m.axis, m.x, m.y = tile, axis, x, y
-        m.bottom, m.hang = endOf(tile, axis, axis == 1 and y or x, m.z)
-        if not m.bottom then return end
-    else
-        local field = m.axis == 1 and "y" or "x"
-        if m.from then m[field] = max(m.from + 0.04, m[field]) end
-        if m.to then m[field] = min(m.to - 0.04, m[field]) end
+-- True if a run here would stand in a row with others at even distances, like the teeth of a comb.
+local EVEN, ROW = 1.3, 32      -- how much two gaps side by side have to differ; wider ones do not matter
+local function comb(sx, top, long)
+    local l1, l2, r1, r2 = 999, 999, 999, 999        -- the two nearest on each side
+    for i = 1, nears do
+        local m = near[i]
+        if height(m, m.final or m.bottom) > top and height(m, m.z) < top + long then
+            local d = across(m) - sx
+            if d < 0 then
+                d = -d
+                if d < l1 then l1, l2 = d, l1 elseif d < l2 then l2 = d end
+            elseif d < r1 then r1, r2 = d, r1 elseif d < r2 then r2 = d end
+        end
     end
-    if m.z - m.bottom < 0.02 or crowded(m.tile, m.axis, m.x, m.y, drop) then return end
-    startRun(m, volume, delay)
+    local function even(a, b) return a < ROW and b < ROW and max(a, b) < EVEN * min(a, b) end
+    return even(l1, r1) or even(l1, l2 - l1) or even(r1, r2 - r1)
+end
+
+-- Gives a new run a look that none of its neighbours has. Nil if one of them is much the same: as thick, or as long.
+local function pickLook(m, sx)
+    local short = isShort(m)
+    local count = short and Shapes.sheets.run.count or LONG
+    local k = ZombRand(count)
+    for _ = 1, count do
+        m.look = k
+        local same = false
+        for i = 1, nears do
+            local o = near[i]
+            if isShort(o) == short then
+                local d = abs(across(o) - sx)
+                if d < 60 and o.look == k then same = true end
+                if d < 26 then
+                    if short and abs((o.z - o.bottom) - (m.z - m.bottom)) * 192 < 5 or abs(thickOf(o) - thickOf(m)) < (short and 0.03 or 0.06) then same = true end
+                end
+            end
+        end
+        if not same then return k end
+        k = (k + (short and 3 or 7)) % count
+    end
+    return nil
+end
+
+-- Where a run ends if it goes on past the edge of an upper floor.
+local function lastOf(tile, axis, u, bottom, hang)
+    while not hang and bottom == tile.z and not tile.solid and not tile.stairs do
+        tile = RB.tile(tile.x, tile.y, tile.z - 1)
+        local b, h = endOf(tile, axis, u, bottom - 0.01)
+        if not b then break end
+        bottom, hang = b, h
+    end
+    return bottom
+end
+
+---------------------------------------------------------------- runs through single drops
+-- A run may go through a drop that dries on the wall, but two layers of blood would be a dark spot: where the run is, the drop is left out.
+
+local function lengthOf(r) return height(r, r.bottom) - height(r, r.z) end
+
+local function link(r, spot)
+    local wide, high = spotBox(spot)
+    if abs(across(r) - across(spot)) > wide + 1 or r.own == spot then return end
+    local top, middle = height(r, r.z), height(spot, spot.z)
+    local at = min(middle + high - top, lengthOf(r))      -- it has to be past the drop, or at its end
+    if at < 3 or top + lengthOf(r) < middle - high + 3 then return end
+    spot.cuts = spot.cuts or {}
+    spot.cuts[#spot.cuts + 1] = { run = r, at = at }
+    if r.run and r.len * 192 < at then
+        r.meets = r.meets or {}
+        r.meets[#r.meets + 1] = spot
+        return
+    end
     return true
+end
+
+-- A drop that comes down on a run lands beside it, if that is only some pixels away.
+local ASIDE = 12
+local function stepAside(spot)
+    if not spot.wall then return end
+    local wide, high = spotBox(spot)
+    local from, y = across(spot), height(spot, spot.z)
+    local sx = from
+    for _ = 1, 3 do
+        local hit = nil
+        for i = 1, nears do
+            local r = near[i]
+            if abs(across(r) - sx) < wide + 1.5 and height(r, r.z) < y + high and height(r, r.bottom) > y - high then hit = r end
+        end
+        if not hit then
+            if sx == from then return end
+            local d = (sx - from) / 64
+            local x, y2 = spot.x + (spot.axis == 2 and d or 0), spot.y - (spot.axis == 1 and d or 0)
+            local tile, axis = Shapes.wallAt(spot.tile, spot.axis, spot.x, spot.y, spot.axis == 1 and y2 or x)
+            if tile and axis == spot.axis then spot.x, spot.y = x, y2 end
+            return
+        end
+        local at = across(hit)
+        sx = at + (from < at and -1 or 1) * (wide + 2)
+        if abs(sx - from) > ASIDE then return end
+    end
+end
+
+local function build(m)
+    local pieces = Shapes.onWall(m.tile, m.axis, m.x, m.y, m.z, m.along, m.across, m.angle, m.flip, m)
+    for i = 1, m.cuts and #m.cuts or 0 do
+        local c = m.cuts[i]
+        local r = c.run
+        if not r.gone and (not r.run or r.len * 192 >= c.at - 0.01) then
+            local sx, top, half = isShort(r) and across(r) or floor(across(r) + 0.5) + 0.5, height(r, r.z), max(0.7, thickOf(r) * 0.8)
+            pieces = Shapes.without(pieces, sx - half, sx + half, top, top + lengthOf(r))
+        end
+    end
+    for i = 1, #pieces do pieces[i].mark = m end
+    return pieces
+end
+
+local function cutAgain(spot)
+    if spot.gone or not spot.pieces then return end
+    spot.pieces = build(spot)
+    Store.changed(spot.chunk)
+end
+
+---------------------------------------------------------------- new runs
+
+local function startRun(m, volume, delay)
+    m.volume, m.len, m.run, m.wait0, m.wait1, m.seed, m.appear, m.way = volume, 0, true, delay, delay, RB.rnd(0, 100), 0.01, 0
+    m.final = m.final or m.bottom
+    running = running + 1
+    Store.add(m)
+    gather(m.x, m.y, m.bottom - 1, m.z + 1, "spot")
+    for i = 1, nears do
+        if link(m, near[i]) then cutAgain(near[i]) end
+    end
+    return m
+end
+
+-- A run below a splash or a drop. place(try) gives how far beside and above the middle it begins, in tiles and levels. delay: how long the drop gathers. long: it wants to
+-- come to the foot of the wall. If there is no free lane for that near by it gets a short one, and if there is none for that either, nothing.
+local function addRun(h, volume, delay, place, born, long, own)
+    if running >= MOST_RUNNING then return end
+    gather(h.x, h.y, h.bottom - 1, h.z + 1, "spot")
+    near, drops, dropCount = drops, near, nears
+    gather(h.x, h.y, h.bottom - 3, h.z + 3, "trail")
+    for try = 1, 26 do
+        if try == 8 then long = false end
+        local du, dz = place(try)
+        local m = newMark(h, "trail", 0, 0.03, 0.03, false, du, dz, 0, born)
+        local ok = true
+        if m.wall then
+            -- it may have come to the next tile, where the wall can have a window, or around a corner
+            local tile, axis, x, y = Shapes.wallAt(h.tile, h.axis, h.x, h.y, h.axis == 1 and m.y or m.x)
+            ok = tile ~= nil
+            if ok then
+                m.tile, m.axis, m.x, m.y = tile, axis, x, y
+                m.bottom, m.hang = endOf(tile, axis, axis == 1 and y or x, m.z)
+                ok = m.bottom ~= nil
+                if ok then m.final = lastOf(tile, axis, axis == 1 and y or x, m.bottom, m.hang) end
+            end
+        else
+            local field = m.axis == 1 and "y" or "x"
+            if m.from then m[field] = max(m.from + 0.04, m[field]) end
+            if m.to then m[field] = min(m.to - 0.04, m[field]) end
+            m.final = m.bottom
+        end
+        if ok and m.z - m.bottom > 0.02 then
+            local sx, top = across(m), height(m, m.z)
+            local whole = long and height(m, m.final) - top or height(m, m.bottom) - top - 5
+            local room = whole > 0 and freeBelow(sx, top, whole, long and 3.3 or 1.6, try < 5 and RB.rnd(1, 2.2) or 1) or 0
+            if room > 0 and (not long or room >= whole) then
+                local length = whole
+                if not long then
+                    m.kind, m.along, m.across = "run", RB.rnd(0.022, 0.034), 0
+                    length = min(room, min(FURTHEST, (volume - 0.004) / (m.rough and 0.45 or 0.28)) * 192)
+                    m.bottom = m.z - length / 192
+                    m.final = m.bottom
+                end
+                local look = length > 9 and pickLook(m, sx)
+                -- only a long one goes through a drop, and only if there is no other way
+                if look and not comb(sx, top, length) and (long and try == 7 or not overDrop(sx, top, length, own)) then
+                    m.look, m.own = look, own
+                    startRun(m, volume, delay)
+                    return m
+                end
+            end
+        end
+    end
+end
+
+-- A run looks for its lane when all drops of its shot are on the wall, so that it can go around them; two in a frame at most.
+local SETTLED = 0.6      -- seconds
+local waiting = {}
+local function later(h, volume, delay, place, born, long, own)
+    if #waiting >= 40 then return end
+    -- it counts as blood on this side of the tile from now on: Drops.melt looks at that
+    local side = h.axis == 1 and "east" or "south"
+    if own then h.tile[side] = h.tile[side] + 1 end
+    local at = {}
+    for k, v in pairs(h) do at[k] = v end
+    waiting[#waiting + 1] = { at = max(RB.now, born or 0) + SETTLED, h = at, volume = volume, delay = max(0, delay - SETTLED), place = place, born = born, long = long, own = own }
+end
+
+local function beginRuns()
+    local done = 0
+    local i = 1
+    while i <= #waiting and done < 2 do
+        local w = waiting[i]
+        if RB.now >= w.at then
+            table.remove(waiting, i)
+            done = done + 1
+            local side = w.h.axis == 1 and "east" or "south"
+            if w.own then w.h.tile[side] = w.h.tile[side] - 1 end
+            if not (w.own and w.own.gone) then addRun(w.h, w.volume, w.delay, w.place, w.born, w.long, w.own) end
+        else i = i + 1 end
+    end
+end
+
+-- The runs of a splash of this width: the more blood, the more of them, and most are short. A small one may have none.
+local function runsBelow(h, size, born)
+    local much = max(0, min(1, (size - 0.36) / 0.34))
+    local short = min(4, floor(0.45 + 3.2 * much + RB.rnd(0, 1)))
+    local long = (RB.chance(0.1 + 0.5 * much) and 1 or 0) + (much > 0.4 and RB.chance(0.3 * much) and 1 or 0)
+    local half = size / 2
+    local function place(try)
+        return RB.rnd(-0.72, 0.72) * half * min(1.1, 0.75 + try * 0.02), -RB.rnd(0, size * 0.06)
+    end
+    for i = 1, long + short do later(h, RB.rnd(0.03, 0.1) * min(1.4, size * 2.5), RB.rnd(0.6, 5), place, born, i <= long) end
 end
 
 -- A mark from a save. Runs of older versions that were still on their way go on as new ones.
 function Faces.restore(m)
     if m.run then
-        m.kind, m.look = "trail", m.look % Shapes.sheets.trail.count
+        if m.kind == "run" and m.across > 0 then m.kind, m.look = "trail", m.look % LONG end
         if m.wall and m.z - m.bottom < 0.02 then m.run = false end
     end
-    if m.kind == "trail" and m.run then
+    if m.kind == "run" and not m.run then m.bottom = m.z - m.len end
+    if (m.kind == "trail" or m.kind == "run") and m.run then
         -- how far it is on its way, from its length: see lengthAt
         local part = min(1, m.len / max(0.01, m.z - m.bottom))
-        m.way, m.wait1 = (1.75 - sqrt(max(0, 3.0625 - 3 * part))) / 1.5, 1
+        m.way, m.wait1 = isShort(m) and 1 - sqrt(1 - part) or (1.75 - sqrt(max(0, 3.0625 - 3 * part))) / 1.5, 1
+    end
+    if m.kind == "trail" or m.kind == "run" or m.kind == "spot" then
+        gather(m.x, m.y, m.z - 1, m.z + 1, m.kind == "spot" and "trail" or "spot")
+        for i = 1, nears do
+            if m.kind == "spot" then link(near[i], m) else link(m, near[i]) end
+        end
     end
     return Store.add(m)
 end
@@ -124,9 +378,20 @@ end
 function Faces.drop(h, size, volume, angle)
     if RB.Drops.melt(h.tile, h.axis, h.x, h.y, h.z) then return end
     local look = Shapes.pick(Shapes.sheets.spot, angle and Shapes.STREAKS or Shapes.DROPS)
-    Store.add(newMark(h, "spot", look, size * (angle and 0.17 or 0.13), size * 0.13, true, 0, 0, angle))
-    -- A drop with a tail runs down, of the round ones only some do. Each gathers for a time of its own before it goes.
-    if volume >= 0.03 and (angle or RB.chance(0.35)) then addRun(h, volume * 0.6, RB.rnd(0.3, 3.5), 0, 0, nil, true) end
+    local spot = newMark(h, "spot", look, size * (angle and 0.17 or 0.13), size * 0.13, true, 0, 0, angle)
+    gather(spot.x, spot.y, spot.z - 1, spot.z + 1, "trail")
+    stepAside(spot)
+    Store.add(spot)
+    for i = 1, nears do link(near[i], spot) end
+    -- Many stay where they are, some run down a little, few come to the floor. Each gathers for a time of its own before it goes.
+    if volume < 0.03 then return end
+    local way = RB.rnd(0, 1)
+    if way > (angle and 0.45 or 0.22) then return end
+    local s, c = math.sin(spot.angle), math.cos(spot.angle)
+    -- from the lower end of the drop
+    local du = angle and c * spot.along * 0.7 * (s < 0 and 1 or -1) * min(1, abs(s) * 1.5) or 0
+    local dz = -(angle and spot.along * 0.7 * abs(s) + spot.across * 0.2 or spot.across * 0.55) / Shapes.METRES
+    later(h, RB.rnd(0.018, 0.045), RB.rnd(0.3, 3.5), function(try) return du + (try > 2 and RB.bell() * 0.05 or 0), dz end, nil, way < (angle and 0.08 or 0.03), spot)
 end
 
 -- Large marks on one face are limited too: the oldest gives way.
@@ -148,12 +413,7 @@ end
 function Faces.splash(h, size, born)
     makePlace(h)
     Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.85, 1.1), false, 0, 0, nil, born))
-    local runs = 1 + (RB.chance(0.4) and 1 or 0) + (size > 0.4 and RB.chance(0.15) and 1 or 0)
-    for _ = 1, runs do
-        for _ = 1, 8 do
-            if addRun(h, RB.rnd(0.03, 0.1) * min(1.4, size * 2.5), RB.rnd(0.6, 5), RB.bell() * size * 0.75, -RB.rnd(0, size * 0.1), born) then break end
-        end
-    end
+    runsBelow(h, size, born)
 end
 
 -- A scatter of fine dots.
@@ -168,7 +428,7 @@ function Faces.close(h, size, low, born)
     Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.8, 1), false, 0, 0, nil, born))
     Store.add(newMark(h, "spot", Shapes.pick(Shapes.sheets.spot, Shapes.DROPS), RB.rnd(0.12, 0.19), RB.rnd(0.10, 0.16), false,
         RB.bell() * size * 0.4, RB.bell() * size * 0.12, nil, born + RB.rnd(0, 0.04)))
-    addRun(h, RB.rnd(0.04, 0.09), RB.rnd(0.8, 3), RB.bell() * size * 0.2, 0, born)
+    runsBelow(h, size, born)
     if not low then return end
     local down = h.z - h.bottom
     for i = 1, 2 do Faces.speck(h, size * RB.rnd(1.1, 1.4), RB.bell() * 0.12, -down * 0.38 * i, -PI / 2 + RB.bell() * 0.5, born + RB.rnd(0.01, 0.05) * i) end
@@ -179,13 +439,10 @@ end
 -- The images of a mark.
 function Faces.pieces(m)
     if m.kind ~= "run" then
-        if not m.pieces then
-            m.pieces = Shapes.onWall(m.tile, m.axis, m.x, m.y, m.z, m.along, m.across, m.angle, m.flip, m)
-            for i = 1, #m.pieces do m.pieces[i].mark = m end
-        end
+        if not m.pieces then m.pieces = build(m) end
         return m.pieces
     end
-    -- a run of an older version
+    -- a short run, as in test G: its picture is stretched while it grows
     if m.pieces and m.drawnLen == m.len then return m.pieces end
     if not m.pieces then m.pieces = { { tile = m.tile, u1 = 0, v1 = 0, u2 = 1, v2 = 0, u3 = 1, v3 = 1, u4 = 0, v4 = 1 } } end
     m.drawnLen = m.len
@@ -198,11 +455,12 @@ function Faces.pieces(m)
     p.x3, p.y3 = p.x2, (bx + by) * 32 - low
     p.x4, p.y4 = p.x1, (ax + ay) * 32 - low
     -- in front of its upper end, the nearest point
-    p.x, p.y, p.z = m.x + 0.06, m.y + 0.06, m.z
+    local above = m.onWindow and 0.2 or 0.1
+    p.x, p.y, p.z, p.late = m.x + above, m.y + above, m.z, m.onWindow
     return m.pieces
 end
 
--- The pictures of a run lie on whole pixels of the map, one to one, as they will when it is a part of the wall: left end, upper end and
+-- The pictures of a long run lie on whole pixels of the map, one to one, as they will when it is a part of the wall: left end, upper end and
 -- length of the trail.
 function Faces.place(m)
     local top = floor((m.x + m.y) * 32 - m.z * 192 + 0.5)
@@ -213,6 +471,7 @@ end
 
 -- It has come to its end: at the foot of the wall it leaves a drop, from the frame of a window or an open edge it falls.
 local function finish(m)
+    if isShort(m) then return end
     -- A step away from the face, so that the blood ends up in front of it.
     local x, y = m.x, m.y
     if m.axis == 1 then x = x + 0.05 else y = y + 0.05 end
@@ -220,11 +479,14 @@ local function finish(m)
         -- no floor here: the wall goes on one level down, or the blood falls
         local below = RB.tile(m.tile.x, m.tile.y, m.tile.z - 1)
         local bottom, hang = endOf(below, m.axis, m.axis == 1 and m.y or m.x, m.bottom - 0.01)
-        if bottom and running < MOST_RUNNING + 8 then
+        gather(m.x, m.y, m.bottom - 3, m.bottom + 3, "trail")
+        local top = height(m, m.bottom)
+        if bottom and running < MOST_RUNNING + 8 and freeBelow(across(m), top, height(m, bottom) - top, 3.3, 1, m) >= height(m, bottom) - top then
             local n = {}
             for _, k in ipairs({ "axis", "x", "y", "from", "to", "wall", "rough", "along", "across", "angle", "flip", "alpha", "drip" }) do n[k] = m[k] end
-            n.kind, n.look, n.tile, n.z, n.bottom, n.top, n.hang, n.small, n.born = "trail", Shapes.pick(Shapes.sheets.trail), below, m.bottom, bottom, m.bottom, hang, false, RB.now
+            n.kind, n.look, n.tile, n.z, n.bottom, n.top, n.hang, n.small, n.born = "trail", m.look, below, m.bottom, bottom, m.bottom, hang, false, RB.now
             RB.setTimes(n, false)
+            n.final = m.final ~= m.bottom and m.final or nil
             startRun(n, m.volume, 0)
             return
         end
@@ -234,8 +496,8 @@ local function finish(m)
     else RB.Drops.mark(x, y, floor(m.bottom + 0.01), 0.6 + min(0.35, m.volume * 3)) end
 end
 
--- It starts fast and gets slower on its way. Each has its own time: half a wall takes 6 to 26 seconds.
-local function lengthAt(way) return way * (1.75 - 0.75 * way) end
+-- It starts fast and gets slower on its way; a short one comes to a halt. Each has its own time: half a wall takes 6 to 26 seconds.
+local function lengthAt(m) return isShort(m) and m.way * (2 - m.way) or m.way * (1.75 - 0.75 * m.way) end
 
 local function flow(m, dt)
     if m.wait0 > 0 then
@@ -244,18 +506,31 @@ local function flow(m, dt)
     end
     local whole = m.z - m.bottom
     local own = m.seed * 0.618
-    local seconds = (6 + 20 * (own - floor(own))) * (0.5 + whole) * (m.rough and 1.25 or 1)
+    own = own - floor(own)
+    local seconds = (isShort(m) and (4 + 11 * own) * (0.45 + 1.6 * whole) or (6 + 20 * own) * (0.5 + whole)) * (m.rough and 1.25 or 1)
     -- never quite even, but it does not stop
     m.way = min(1, m.way + dt / seconds * (0.65 + 0.7 * RB.noise(RB.now * 0.9 + m.seed, m.seed)))
-    m.len = whole * lengthAt(m.way)
+    m.len = whole * lengthAt(m)
+    if m.way >= 1 then m.run, m.len = false, whole end
+    for i = m.meets and #m.meets or 0, 1, -1 do
+        -- it has just gone through a drop
+        local spot, at = m.meets[i], 0
+        for k = 1, #spot.cuts do
+            if spot.cuts[k].run == m then at = spot.cuts[k].at end
+        end
+        if m.len * 192 >= at - 0.01 then
+            table.remove(m.meets, i)
+            cutAgain(spot)
+        end
+    end
     if m.way >= 1 then
-        m.run, m.len = false, whole
         m.born, m.madeAt = RB.now - m.appear, RB.now   -- it was wet all along until now
         finish(m)
     end
 end
 
 function Faces.update(dt)
+    if #waiting > 0 then beginRuns() end
     running = 0
     local live = Store.live()
     for i = 1, #live do
@@ -267,4 +542,4 @@ function Faces.update(dt)
     end
 end
 
-function Faces.reset() running = 0 end
+function Faces.reset() running, waiting = 0, {} end

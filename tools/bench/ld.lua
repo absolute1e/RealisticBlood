@@ -1,9 +1,9 @@
 -- The load of the same fight for two versions: images the mod draws in a frame and time of its Lua. A room with walls, 16 zombies, shotgun, pistol and bat.
 local R=RealisticBlood
 setTick(1/60)
-local quads=0
+local quads,drips=0,0
 local real=Renderer.renderPoly
-Renderer.renderPoly=function(...) quads=quads+1 return real(...) end
+Renderer.renderPoly=function(s,t,...) quads=quads+1 if string.find(t.path or "","trail") or string.find(t.path or "","RB_run") then drips=drips+1 end return real(s,t,...) end
 local function med(t) table.sort(t) local s=0 for i=1,#t do s=s+t[i] end return s/#t,t[math.floor(#t*.95)],t[#t] end
 local arms={{weapon("none",2,true,true),9},{weapon("none",1,true,false),1},{weapon("Blunt",1.5,false),1}}
 for _,c in ipairs({{"puddles 1",1},{"puddles 2",2}}) do
@@ -23,8 +23,8 @@ for _,c in ipairs({{"puddles 1",1},{"puddles 2",2}}) do
     local b=newChr("body",z.x,z.y,z.angle) b.md=z.md z.gone=true table.insert(Actors,b) fire("OnDeadBodySpawn",b)
     for i=1,40 do frame() end
   end
-  local a,b,d=med(q) local e,f,g=med(ms)
-  print(string.format("%s, the fight : images %.0f on average, 95%% below %d, most %d | Lua %.2f ms, 95%% below %.2f",c[1],a,b,d,e,f))
+  local frames=#q local a,b,d=med(q) local e,f,g=med(ms)
+  print(string.format("%s, the fight : images %.0f on average, 95%% below %d, most %d | Lua %.2f ms, 95%% below %.2f | runs %.1f",c[1],a,b,d,e,f,drips/frames)) drips=0
   for i=1,1500 do fire("OnTick") if i%5==0 then fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end
   q,ms={},{} for i=1,120 do frame() end
   a,b,d=med(q) e,f=med(ms) print(string.format("%s, 25 s later: images %.0f, most %d | Lua %.2f ms",c[1],a,d,e))

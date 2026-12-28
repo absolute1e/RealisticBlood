@@ -24,8 +24,8 @@ Shapes.sheets = {
     burst = sheet("burst", 2048, 2048, 192, 96, 12),    -- what a whole hit leaves: a fan of blots and dots along +x
     spray = sheet("spray", 2048, 2048, 192, 96, 12),    -- thinner: what flies furthest
     wall = sheet("wall", 2048, 2048, 128, 128, 12),     -- dark middle, pale halo, blots and dots
-    run = sheet("run", 256, 2048, 32, 128, 8),          -- runs of versions before 3.2, only in old saves
-    trail = sheet("trail", 1024, 256, 12, 194, 12),     -- runs, made by tools/trail.py, see RB_Faces
+    run = sheet("run", 256, 2048, 32, 128, 8),          -- short runs, those of test G
+    trail = sheet("trail", 1024, 256, 12, 194, 12),     -- long runs, made by tools/trail.py, see RB_Faces
     mist = sheet("mist", 1024, 2048, 128, 128, 8),
     thread = sheet("thread", 512, 512, 64, 32, 8),
     long = sheet("long", 1024, 1024, 128, 64, 8),
@@ -175,6 +175,50 @@ local function set(poly, p, q, along, across, dx, dy, flip)
     push(poly, p + ax - bx, q + ay - by, 1, 0)
     push(poly, p + ax + bx, q + ay + by, 1, 1)
     push(poly, p - ax + bx, q - ay + by, 0, 1)
+end
+
+-- Images of a picture without what lies in a rectangle of the map, given in pixels.
+function Shapes.without(pieces, x0, x1, y0, y1)
+    local list = {}
+    local function keep(p)
+        if band.n < 3 then return end
+        local P, Q, U, V = band.p, band.q, band.u, band.v
+        local size = 0
+        for i = 1, band.n do
+            local k = i % band.n + 1
+            size = size + P[i] * Q[k] - P[k] * Q[i]
+        end
+        if abs(size) < 6 then return end      -- three pixels
+        local i = 2
+        while i < band.n do
+            local k, l = i + 1, min(band.n, i + 2)
+            list[#list + 1] = { tile = p.tile, x = p.x, y = p.y, z = p.z, axis = p.axis, late = p.late, hole = p.hole, mark = p.mark,
+                x1 = P[1], y1 = Q[1], x2 = P[i], y2 = Q[i], x3 = P[k], y3 = Q[k], x4 = P[l], y4 = Q[l],
+                u1 = U[1], v1 = V[1], u2 = U[i], v2 = V[i], u3 = U[k], v3 = V[k], u4 = U[l], v4 = V[l] }
+            i = i + 2
+        end
+    end
+    for i = 1, #pieces do
+        local p = pieces[i]
+        if max(max(p.x1, p.x2), max(p.x3, p.x4)) <= x0 or min(min(p.x1, p.x2), min(p.x3, p.x4)) >= x1
+            or max(max(p.y1, p.y2), max(p.y3, p.y4)) <= y0 or min(min(p.y1, p.y2), min(p.y3, p.y4)) >= y1 then list[#list + 1] = p
+        else
+            shape.n = 0
+            push(shape, p.x1, p.y1, p.u1, p.v1)
+            push(shape, p.x2, p.y2, p.u2, p.v2)
+            push(shape, p.x3, p.y3, p.u3, p.v3)
+            push(shape, p.x4, p.y4, p.u4, p.v4)
+            cut(shape, band, 1, 0, x0)
+            keep(p)
+            cut(shape, band, -1, 0, -x1)
+            keep(p)
+            cutBox(shape, band, x0, x1, -99999999, y0)
+            keep(p)
+            cutBox(shape, band, x0, x1, y1, 99999999)
+            keep(p)
+        end
+    end
+    return list
 end
 
 ---------------------------------------------------------------- pieces

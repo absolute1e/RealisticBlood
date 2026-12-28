@@ -191,8 +191,9 @@ local function addOverGrass(m, frame, a)
     list.n = n
 end
 
--- A run: its trail, and while it is on its way the drop in front, one pixel of the picture on one of the map. The pictures are multiplied by their strength.
+-- A long run: its trail, and while it is on its way the drop in front, one pixel of the picture on one of the map. The pictures are multiplied by their strength.
 local HEAD_W, HEAD_H = 13, 30
+local GATHER = 0.8      -- seconds
 
 local function addPart(m, part, x, y, w, h, u, v, uw, vh, a, light)
     local texture = Shapes.texture(sheets.trail)
@@ -238,6 +239,8 @@ local function putTrail(m, pi)
             addPart(m, part, left, top, w, whole, u, v, w, whole, a, light)
         end)
     end
+    -- while the drop gathers in the dark of the splash there is nothing to be seen of it: it is drawn only just before it goes
+    if m.wait0 > GATHER then return end
     local a = (1 - RB.washed(m, tile)) * m.alpha
     if a < 0.01 then return end
     local length = min(whole, m.len * 192)
@@ -247,7 +250,7 @@ local function putTrail(m, pi)
         addPart(m, 1, left, top, w, length, u, v, w, length, a, light)
     end
     -- The drop gathers first. It pulls a tail that gets as thin as the trail; the tail does not reach over the place where it began.
-    local size = m.wait1 > 0 and max(0.35, min(1, 1 - m.wait0 / m.wait1)) or 1
+    local size = m.wait0 > 0 and max(0.35, 1 - m.wait0 / GATHER) or 1
     local down = min(top + whole + 1, top + length + 4)
     local high = min(HEAD_H, down - top + 1) / HEAD_H
     local cx = left + w / 2
@@ -415,7 +418,7 @@ local function putFace(m, pi)
         local edge = RB.edgeNow(m.tile, m.axis)
         local u, h = m.axis == 1 and m.y - m.tile.y or m.x - m.tile.x, m.z - m.tile.z
         -- a run that comes down over the glass counts as well
-        local on = edge and edge.hole and not RB.besideHole(u) and h > RB.HOLE_LOW and (m.kind == "trail" and not m.hang or h < RB.HOLE_HIGH)
+        local on = edge and edge.hole and not RB.besideHole(u) and h > RB.HOLE_LOW and ((m.kind == "trail" or m.kind == "run") and not m.hang or h < RB.HOLE_HIGH)
         m.glassAt, m.onWindow = on and "glass" or "wall", edge ~= nil and edge.hole ~= nil
     end
     -- other marks are cut at an empty window by themselves
