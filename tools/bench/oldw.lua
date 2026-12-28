@@ -1,0 +1,2 @@
+setTick(1/30) seed(4) clear() run(.2) for i=1,3 do local z=newChr("IsoZombie",98+i*1.4,100.5,i) table.insert(Actors,z) z.reaction="ShotHeadFwd" hit(Player,z,weapon("none",1,true,false)) die(z,.3) end run(15) fire("OnSave")
+local f=ModData.getOrCreate("RealisticBlood") print("OLDSAVE local f=ModData.getOrCreate('RealisticBlood')") for k,v in pairs(f) do if type(v)=="table" then local t={} for i=1,#v do t[i]=tostring(v[i]) if #t[i]==0 then t[i]="0" end end print("OLDSAVE f."..k.."={"..table.concat(t,",").."}") else print("OLDSAVE f."..k.."="..tostring(v)) end end

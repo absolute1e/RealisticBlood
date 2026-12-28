@@ -1,15 +1,16 @@
--- Drops in the air and the marks they leave. Distances are in tiles (about 1 m), heights in floor
+-- Drops in the air and the marks they leave on the floor. Distances are in tiles (about 1 m), heights in floor
 -- levels (about 2.45 m), speeds per second.
 require "RealisticBlood/RB_Faces"
 
 local RB = RealisticBlood
+local Shapes = RB.Shapes
 local Drops = {}
 RB.Drops = Drops
 
 local GRAVITY = 4.0      -- 9.8 m/s2 in levels
-local PI2 = math.pi * 2
-local floor, abs, sqrt, min, max, ceil, atan2 =
-    math.floor, math.abs, math.sqrt, math.min, math.max, math.ceil, math.atan2
+local PI = math.pi
+local floor, abs, sqrt, min, max, ceil, atan2, cos, sin =
+    math.floor, math.abs, math.sqrt, math.min, math.max, math.ceil, math.atan2, math.cos, math.sin
 
 -- The character that is bleeding now: its own drops do not stain it.
 Drops.source = nil
@@ -21,73 +22,140 @@ local spotTimer = 0
 Drops.air = function() return air end
 Drops.spots = function() return spots end
 
--- size: about 1 for a normal drop, 0.5 for mist. flesh: true for a bit of tissue.
--- volume: blood given to the floor on landing.
-function Drops.add(x, y, z, vx, vy, vz, size, volume, flesh)
-    if #air >= RB.limits().particles then return end
+-- size: about 1 for a normal drop. volume: blood that can run down a wall. role: nil for a plain drop,
+-- "flesh" for a bit of tissue, "splash" and "speck" for blood that leaves a large splash or fine dots where it lands.
+function Drops.add(x, y, z, vx, vy, vz, size, volume, role)
+    if #air >= RB.limits().drops then return nil end
     local tile = RB.tile(floor(x), floor(y), floor(z + 0.001))
-    air[#air + 1] = {
-        x = x, y = y, z = z, vx = vx, vy = vy, vz = vz, size = size, volume = volume or 0,
-        flesh = flesh or false, look = ZombRand(3), tile = tile, ground = RB.groundBelow(x, y, z),
-        age = 0, bounced = false, home = tile, source = Drops.source, fromX = x, fromY = y,
+    local d = {
+        x = x, y = y, z = z, vx = vx, vy = vy, vz = vz, size = size, volume = volume or 0, role = role,
+        flesh = role == "flesh", look = ZombRand(role == "flesh" and 3 or 16), tile = tile, ground = RB.groundBelow(x, y, z),
+        age = 0, bounced = false, home = tile, source = Drops.source, fromX = x, fromY = y, at = RB.now,
     }
+    air[#air + 1] = d
+    return d
 end
+
+---------------------------------------------------------------- marks on the floor
 
 -- Marks lying on one tile are limited, or standing under a bleeding zombie would paint it all over.
-local function crowded(tile)
-    tile.spotN = (tile.spotN or 0) + 1
-    return tile.spotN > 30 + 60 * RB.tileLimit()
+local function crowded(tile, weight)
+    tile.spotN = (tile.spotN or 0) + (weight or 1)
+    return tile.spotN > 14 + 34 * RB.tileLimit()
 end
 
-local function addSpot(d, tile, x, y, z, onObject)
-    if crowded(tile) then return end
-    local speed = sqrt(d.vx * d.vx + d.vy * d.vy)
-    local scale = d.size * RB.rnd(0.75, 1.25)
-    local long = not d.flesh and speed > 1.3
-    local dir = 0
-    if long then dir = floor(atan2(d.vy, d.vx) / PI2 * 16 + 16.5) % 16 end
-    RB.Fluid.changes = RB.Fluid.changes + 1
-    if not onObject then x, y = RB.keepOff(tile, x, y, long and 0.13 * scale or 0.07 * scale) end
-    spots[#spots + 1] = {
-        wash = 0, x = x, y = y, z = z, tile = tile, born = RB.now, scale = scale, flesh = d.flesh,
-        mat = not onObject and tile.mat or nil, long = long, dir = dir, stretch = min(1.5, 0.8 + speed * 0.1), look = long and 0 or ZombRand(4),
-        onObject = onObject,
-    }
+local function store(s, small)
+    s.flip = RB.chance(0.5) and 1 or -1
+    s.dx, s.dy = s.dx or 1, s.dy or 0
+    RB.setTimes(s, small)
+    s.added = RB.now
+    spots[#spots + 1] = s
+    return s
+end
+
+local function anyWay()
+    local a = RB.rnd(-PI, PI)
+    return cos(a), sin(a)
+end
+
+-- Whether a small mark shows on this floor at all. In grass most drops are lost between the blades.
+local function shows(tile) return tile.mat.marks >= 0.9 or RB.chance(tile.mat.marks) end
+
+-- A small drop lying on the floor. It flew along (vx, vy); height: lies on furniture.
+local function addSpot(tile, x, y, size, vx, vy, height)
+    if crowded(tile) or not shows(tile) then return end
+    local speed = sqrt(vx * vx + vy * vy)
+    local long = speed > 1.1
+    local r = RB.rnd(0.10, 0.17) * size
+    local dx, dy
+    if long then dx, dy = vx / speed, vy / speed else dx, dy = anyWay() end
+    local pool = not height and RB.Pools.at(x, y, tile.z)
+    if pool and not RB.Pools.isDry(pool) then return end   -- it melts into the wet puddle
+    if not height then x, y = RB.keepOff(tile, x, y, r * 0.6) end
+    store({ kind = "spot", x = x, y = y, tile = tile, height = height, along = long and r * min(1.7, 1.05 + speed * 0.12) or r,
+        across = r * RB.rnd(0.8, 1), dx = dx, dy = dy, over = pool ~= nil,
+        look = long and Shapes.pick(Shapes.sheets.spot, 8, 15) or Shapes.pick(Shapes.sheets.spot, 0, 7) }, true)
 end
 
 -- A small blot on the floor, without a drop that flew there.
 function Drops.mark(x, y, tz, size)
     local tile = RB.tile(floor(x), floor(y), tz)
-    if not tile.solid or crowded(tile) or RB.Fluid.volumeAt(x, y, tz) > 0.2 then return end
-    local r = 0.07 * size
-    x, y = RB.keepOff(tile, x, y, r)
-    RB.Fluid.changes = RB.Fluid.changes + 1
-    spots[#spots + 1] = { x = x, y = y, z = RB.floorHeight(tile, x, y), tile = tile, born = RB.now, scale = size, flesh = false,
-        mat = tile.mat, long = false, dir = 0, stretch = 1, look = ZombRand(4), wash = 0 }
+    if tile.solid then addSpot(tile, x, y, size, 0, 0) end
+end
+
+-- A scatter of fine dots, stretched and thinning out along (dx, dy). size: length in tiles.
+function Drops.speck(x, y, tz, dx, dy, size, wide, born)
+    local tile = RB.tile(floor(x), floor(y), tz)
+    if not tile.solid or crowded(tile, 2) or not shows(tile) then return end
+    store({ kind = "speck", x = x, y = y, tile = tile, along = size / 2, across = size / 2 * (wide or RB.rnd(0.5, 0.75)), dx = dx, dy = dy,
+        born = born, look = Shapes.pick(Shapes.sheets.speck) }, true)
+end
+
+-- A large splash on the floor. It stays when it is dry.
+function Drops.splash(x, y, tz, dx, dy, size)
+    local tile = RB.tile(floor(x), floor(y), tz)
+    if not tile.solid or crowded(tile, 3) then return end
+    store({ kind = "wall", x = x, y = y, tile = tile, along = size / 2, across = size / 2 * RB.rnd(0.7, 0.95), dx = dx, dy = dy,
+        look = Shapes.pick(Shapes.sheets.wall) }, false)
+end
+
+-- A tongue of a puddle that follows a joint of the floor. It dries together with the puddle.
+function Drops.seam(x, y, tz, dx, dy, length, pool)
+    local tile = RB.tile(floor(x), floor(y), tz)
+    if not tile.solid then return end
+    local s = store({ kind = "spot", x = x + dx * length * 0.4, y = y + dy * length * 0.4, tile = tile, along = length, across = RB.rnd(0.035, 0.055),
+        dx = dx, dy = dy, look = Shapes.pick(Shapes.sheets.spot, 8, 15), born = pool.born + pool.grow * RB.rnd(0.55, 0.8), appear = pool.grow * 0.5 }, false)
+    s.dry = pool.dry * RB.rnd(0.3, 0.6)
+end
+
+-- Blood spreading in water.
+function Drops.cloud(x, y, tz, size)
+    store({ kind = "cloud", x = x, y = y, tile = RB.tile(floor(x), floor(y), tz), size = size, dx = 1, dy = 0, along = 1, across = 1,
+        look = Shapes.pick(Shapes.sheets.mist), life = RB.rnd(4, 7) }, true)
 end
 
 -- A drop on top of furniture. Near an edge that faces the camera it can run over it.
 local function landOnTop(d, tile, box, z)
-    addSpot(d, tile, d.x, d.y, z, true)
-    if d.flesh or d.size < 0.7 or not RB.wallsEnabled() then return end
+    if d.flesh then
+        store({ kind = "flesh", x = d.x, y = d.y, tile = tile, height = z, along = 0.1 * d.size, across = 0.09 * d.size, look = d.look }, false)
+        return
+    end
+    addSpot(tile, d.x, d.y, d.size, d.vx, d.vy, z)
+    if d.size < 0.7 or not RB.wallsEnabled() then return end
     local x1, y1 = tile.x + box.x1, tile.y + box.y1
     local toEast, toSouth = x1 - d.x, y1 - d.y
     if min(toEast, toSouth) > 0.16 then return end
     local east = toEast < toSouth
-    RB.Faces.add({ tile = tile, axis = east and 1 or 2, x = east and x1 or d.x, y = east and d.y or y1, z = z,
-        bottom = tile.z + max(0, box.low), size = d.size * 0.6, volume = d.volume + 0.02, along = 0, up = 0,
-        rough = box.rough, drip = box.low > 0 })
+    RB.Faces.drop({ tile = tile, axis = east and 1 or 2, x = east and x1 or d.x, y = east and d.y or y1, z = z - 0.02,
+        bottom = tile.z + max(0, box.low), top = z, rough = box.rough, drip = box.low > 0 }, d.size * 0.6, d.volume + 0.03)
 end
 
 local function land(d, tile, z)
     local x, y = d.x, d.y
     if tile.water then
-        spots[#spots + 1] = { x = x, y = y, z = z, tile = tile, born = RB.now, wash = 0, scale = d.size, cloud = true, look = ZombRand(4) }
-        return
+        Drops.cloud(x, y, tile.z, d.role and 1.4 or 0.6)
+    elseif d.flesh then
+        if not crowded(tile) then
+            x, y = RB.keepOff(tile, x, y, 0.08)
+            store({ kind = "flesh", x = x, y = y, tile = tile, along = 0.1 * d.size, across = 0.09 * d.size, look = d.look }, false)
+        end
+    elseif d.role then
+        local dx, dy, speed = RB.normalize(d.vx, d.vy)
+        if speed < 0.05 then dx, dy = anyWay() end
+        if d.role == "splash" then
+            -- Far from the wound the blood has come apart: only dots are left.
+            local far = (x - d.fromX) * (x - d.fromX) + (y - d.fromY) * (y - d.fromY) > 2.6
+            if far or tile.mat.look == "ragged" then Drops.speck(x, y, tile.z, dx, dy, 0.7 * d.size) else Drops.splash(x, y, tile.z, dx, dy, RB.rnd(0.4, 0.6) * d.size) end
+            Drops.speck(x + dx * 0.3, y + dy * 0.3, tile.z, dx, dy, RB.rnd(0.6, 0.9) * d.size)
+        else
+            Drops.speck(x, y, tile.z, dx, dy, RB.rnd(0.45, 0.75) * d.size)
+        end
+    else
+        addSpot(tile, x, y, d.size, d.vx, d.vy)
     end
-    -- Drops leave marks only. A puddle comes from a dead body and from nothing else.
-    if d.flesh or RB.Fluid.volumeAt(x, y, tile.z) < 0.2 then addSpot(d, tile, x, y, z, false) end
 end
+
+local CLOSE = 0.5   -- a wound nearer to a wall than this leaves another kind of mark
 
 -- A drop meets an upright surface at (x, y). axis 1 looks east, axis 2 looks south. o: bottom, rough,
 -- wall, drip, hang (blood that runs down stops there), top, from and to (ends of the surface).
@@ -95,17 +163,28 @@ local function stick(d, tile, axis, x, y, o)
     if not RB.wallsEnabled() then return end
     local amount = RB.wallAmount()
     if amount < 1 and not RB.chance(amount) then return end
-    -- Close to the wound the blood hits in big splashes, further away in single drops.
+    o.tile, o.axis, o.x, o.y = tile, axis, x, y
+    o.top = o.top or 99
+    o.z = max(o.bottom + 0.02, min(d.z, o.top - 0.02))
+    if amount > 1 then amount = 1 + (amount - 1) * 0.5 end
+    if not d.role or o.small then
+        local speed = axis == 1 and d.vy or d.vx
+        local up = d.vz * Shapes.METRES
+        if speed * speed + up * up > 2.2 then o.angle = atan2(up, speed) end
+        RB.Faces.drop(o, d.size * (o.small and 0.6 or 1) * amount, o.small and 0 or d.volume + 0.01)
+        return
+    end
     local distance = sqrt((x - d.fromX) * (x - d.fromX) + (y - d.fromY) * (y - d.fromY))
-    local near = max(0.65, min(2, 2.1 - distance * 0.6))
-    local copies = (amount > 1 and RB.chance(amount - 1)) and 2 or 1
-    for i = 1, copies do
-        local size = d.size * near * (o.scale or 1) * (i == 1 and 1 or 0.6)
-        local side, z = i == 1 and 0 or RB.rnd(-0.12, 0.12), d.z + (i == 1 and 0 or RB.rnd(-0.06, 0.06))
-        RB.Faces.add({ tile = tile, axis = axis, x = axis == 1 and x or x + side, y = axis == 1 and y + side or y,
-            z = max(o.bottom + 0.01, min(z, (o.top or 99) - 0.03 * size)), bottom = o.bottom, size = size,
-            volume = o.scale and 0 or (d.volume + d.size * 0.015) * near, along = axis == 1 and d.vy or d.vx, up = d.vz,
-            rough = o.rough, wall = o.wall, drip = o.drip, hang = o.hang, from = o.from, to = o.to, reach = 0.09 * size })
+    if d.role == "speck" then
+        o.born = max(RB.now, d.at + RB.rnd(0.28, 0.4))
+        RB.Faces.speck(o, RB.rnd(0.35, 0.6) * d.size * amount)
+    elseif distance < CLOSE then
+        o.born = max(RB.now, d.at + 0.12)
+        RB.Faces.close(o, 0.42 * d.size * amount, d.source)
+    else
+        -- A splash is seen a moment after the shot, also when the wall is near.
+        o.born = max(RB.now, d.at + RB.rnd(0.3, 0.4))
+        RB.Faces.splash(o, RB.rnd(0.42, 0.58) * d.size * amount)
     end
 end
 
@@ -155,11 +234,11 @@ local function crossEdge(d, tile, other, axis, x, y)
     local seen = (axis == 1 and d.vx or d.vy) < 0
     local fx, fy = axis == 1 and tile.x + 0.03 or x, axis == 1 and y or tile.y + 0.03
     if edge.mesh then
-        if d.flesh or not RB.chance(MESH_CATCH) then return nil end
+        if d.flesh or d.role == "splash" or not RB.chance(MESH_CATCH) then return nil end
         if seen then
             -- posts stand at the ends of a fence section
             if axis == 1 then fy = tile.y + (along < 0.5 and 0.04 or 0.96) else fx = tile.x + (along < 0.5 and 0.04 or 0.96) end
-            stick(d, tile, axis, fx, fy, { bottom = tile.z, rough = true, top = tile.z + edge.top, scale = 0.45 })
+            stick(d, tile, axis, fx, fy, { bottom = tile.z, rough = true, top = tile.z + edge.top, small = true })
         end
         return "gone"
     end
@@ -200,7 +279,7 @@ end
 
 -- Moves one drop by dt. Returns false when it is gone.
 local function move(d, dt)
-    local drag = max(0, 1 - dt * (d.flesh and 0.5 or 0.9 / d.size))
+    local drag = max(0, 1 - dt * (d.flesh and 0.5 or 0.9))
     d.vx, d.vy = d.vx * drag, d.vy * drag
     d.vz = d.vz - GRAVITY * dt
     local oldZ = d.z
@@ -280,37 +359,45 @@ local function move(d, dt)
 end
 
 -- Shortens a list to its first n entries.
-local function cut(list, n)
+local function shorten(list, n)
     for i = #list, n + 1, -1 do list[i] = nil end
 end
 
-local function removeOldSpots()
-    local over = #spots - RB.limits().spots
-    local wash = RB.raining and RB.washing(1) or 0
+local function tidySpots(seconds)
+    local limit = RB.limits().spots
+    local over = #spots - limit
+    local wash = RB.raining and RB.washing(seconds) or 0
     local n, count = 0, #spots
     for i = 1, count do spots[i].tile.spotN = 0 end
     for i = 1, count do
         local s = spots[i]
         if wash > 0 and s.tile.outside then s.wash = s.wash + wash end
-        if i <= over then
-            -- The oldest marks make room; a few of them stay in the save as the game's own floor blood.
-            if not s.onObject and not s.flesh and not s.cloud and RB.chance(0.1) then RB.stain(s.x, s.y, s.z, 1) end
-        elseif s.wash < 1 and Drops.spotAlpha(s) > 0 then
+        if i <= over and s.fade and not s.life then RB.hurry(s) end
+        local alive = s.wash < 1 and i > count - limit * 1.4
+        if s.life then alive = alive and RB.now - s.born < s.life else alive = alive and RB.stage(s) ~= false end
+        if alive then
             n = n + 1
             spots[n] = s
-            s.tile.spotN = s.tile.spotN + 1
+            s.tile.spotN = s.tile.spotN + (s.kind == "speck" and 2 or s.kind == "wall" and 3 or 1)
         end
     end
-    cut(spots, n)
+    shorten(spots, n)
     if n ~= count then RB.removed = RB.removed + 1 end
 end
 
--- Puts back a mark from the save.
-function Drops.restore(s) spots[#spots + 1] = s end
+-- The quads of a mark on the floor.
+function Drops.pieces(s)
+    if not s.pieces then
+        if not s.tile.square then return nil end
+        s.pieces = Shapes.onFloor(s.tile, s.x, s.y, s.along, s.across, s.dx, s.dy, s.flip, s.height, s.fade ~= nil or s.kind == "flesh")
+    end
+    return s.pieces
+end
 
-function Drops.spotAlpha(s)
-    if s.cloud then return max(0, 1 - (RB.now - s.born) / 7) end
-    return max(0, 1 - s.wash) * RB.dryAlpha(s.born)
+-- Puts back a mark from the save.
+function Drops.restore(s)
+    s.added = RB.now
+    spots[#spots + 1] = s
 end
 
 function Drops.update(dt)
@@ -329,24 +416,12 @@ function Drops.update(dt)
                 air[n] = d
             end
         end
-        cut(air, n)
+        shorten(air, n)
     end
     spotTimer = spotTimer + dt
     if spotTimer > 1 then
+        if #spots > 0 then tidySpots(spotTimer) end
         spotTimer = 0
-        if #spots > 0 then removeOldSpots() end
-    end
-end
-
--- A cone of drops along a direction. o: n, spread (radians), v0, v1 (speed), up0, up1 (upward speed),
--- size0, size1, volume.
-function Drops.spray(x, y, z, dx, dy, o)
-    local base = atan2(dy, dx)
-    for _ = 1, o.n do
-        local a = base + RB.bell() * o.spread
-        local v = RB.rnd(o.v0, o.v1) * RB.range()
-        Drops.add(x + RB.rnd(-0.04, 0.04), y + RB.rnd(-0.04, 0.04), z + RB.rnd(-0.03, 0.03),
-            math.cos(a) * v, math.sin(a) * v, RB.rnd(o.up0, o.up1), RB.rnd(o.size0, o.size1), o.volume)
     end
 end
 

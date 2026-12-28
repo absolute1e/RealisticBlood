@@ -1,4 +1,4 @@
--- Keeps the blood in the save: puddles with their stage of growth, marks on floors and walls.
+-- Keeps the blood in the save: every puddle and mark with its shape and its stage of drying.
 -- Everything is written as plain numbers into the save's mod data when the game saves.
 require "RealisticBlood/RB_Wounds"
 
@@ -6,10 +6,19 @@ local RB = RealisticBlood
 local Save = {}
 RB.Save = Save
 
-local floor = math.floor
-local FORMAT = 1
+local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
+local FORMAT = 2
 
 local MATERIAL_NAMES = { "Ceramic", "Metal", "Wood", "Concrete", "Carpet", "Grass", "Dirt", "Gravel", "Sand", "Snow" }
+local KINDS = { "spot", "speck", "wall", "run", "flesh" }
+local POOL_KINDS = { "pool", "rag", "soft" }
+
+local function indexOf(list, value)
+    for i = 1, #list do
+        if list[i] == value then return i end
+    end
+    return 0
+end
 
 local function materialIndex(mat)
     for i = 1, #MATERIAL_NAMES do
@@ -27,92 +36,111 @@ local ready = false
 
 function Save.reset() ready = false end
 
-local CELL, SPOT, FACE, POOL = 9, 15, 22, 8
+-- Numbers per record.
+local SPOT, FACE, POOL = 20, 31, 15
+local NONE = -1   -- written where there is no value
+
+local list, n = nil, 0
+local function put(...)
+    local values = { ... }
+    for i = 1, #values do list[n + i] = values[i] end
+    n = n + #values
+end
 
 function Save.write()
     if not ready then return end
     local data = ModData.getOrCreate("RealisticBlood")
-    local cells, spots, faces, pools = {}, {}, {}, {}
-    local lastId = 1
-    local n = 0
-    local function put(list, v)
-        n = n + 1
-        list[n] = v
-    end
-    local function cell(c, v, s)
-        put(cells, c.cx) put(cells, c.cy) put(cells, c.tz) put(cells, short(v)) put(cells, short(s))
-        put(cells, age(c.born)) put(cells, short(c.wash)) put(cells, c.id) put(cells, 0)
-        if c.id > lastId then lastId = c.id end
-    end
-    local wet, waiting = RB.Fluid.wet(), RB.Fluid.waiting()
-    for i = 1, #wet do cell(wet[i], wet[i].v, wet[i].s) end
-    for i = 1, #waiting do cell(waiting[i], waiting[i].v, waiting[i].s) end
-    n = 0
-    local list = RB.Drops.spots()
-    for i = 1, #list do
-        local s = list[i]
-        if not s.cloud then
-            put(spots, short(s.x)) put(spots, short(s.y)) put(spots, short(s.z))
-            put(spots, s.tile.x) put(spots, s.tile.y) put(spots, s.tile.z)
-            put(spots, age(s.born)) put(spots, short(s.wash)) put(spots, short(s.scale)) put(spots, bit(s.flesh))
-            put(spots, s.mat and materialIndex(s.mat) or 0) put(spots, bit(s.long)) put(spots, s.dir)
-            put(spots, short(s.stretch)) put(spots, s.look + (s.onObject and 10 or 0))
+    local spots, faces, pools = {}, {}, {}
+    list, n = spots, 0
+    local from = RB.Drops.spots()
+    for i = 1, #from do
+        local s = from[i]
+        if not s.life then
+            put(indexOf(KINDS, s.kind), short(s.x), short(s.y), s.tile.x, s.tile.y, s.tile.z, s.height and short(s.height) or NONE, short(s.along),
+                short(s.across), short(s.dx))
+            put(short(s.dy), s.flip, s.look, age(s.born), short(s.appear), short(s.dry), s.wait and short(s.wait) or NONE, s.fade and short(s.fade) or NONE,
+                short(s.wash), bit(s.over))
         end
     end
-    n = 0
-    list = RB.Faces.marks()
-    for i = 1, #list do
-        local m = list[i]
-        put(faces, m.tile.x) put(faces, m.tile.y) put(faces, m.tile.z) put(faces, m.axis)
-        put(faces, short(m.x)) put(faces, short(m.y)) put(faces, short(m.z)) put(faces, short(m.u)) put(faces, short(m.bottom))
-        put(faces, short(m.size)) put(faces, short(m.volume)) put(faces, short(m.len)) put(faces, bit(m.run))
-        put(faces, short(m.seed)) put(faces, bit(m.rough)) put(faces, bit(m.wall)) put(faces, bit(m.drip)) put(faces, bit(m.hang))
-        put(faces, m.long and m.dir + 1 or 0) put(faces, m.look) put(faces, age(m.born)) put(faces, short(m.wash))
+    list, n = faces, 0
+    from = RB.Faces.marks()
+    for i = 1, #from do
+        local m = from[i]
+        put(indexOf(KINDS, m.kind), m.tile.x, m.tile.y, m.tile.z, m.axis, short(m.x), short(m.y), short(m.z), short(m.bottom), short(min(99, m.top or 99)))
+        put(m.from and short(m.from) or NONE, m.to and short(m.to) or NONE, bit(m.wall), bit(m.rough), short(m.along), short(m.across), short(m.angle), m.flip,
+            m.look, age(m.born))
+        put(short(m.appear), short(m.dry), m.wait and short(m.wait) or NONE, m.fade and short(m.fade) or NONE, short(m.wash), short(m.volume or 0),
+            short(m.len or 0), bit(m.run), short(m.seed or 0), bit(m.hang), bit(m.drip))
     end
-    n = 0
-    list = RB.Wounds.pools()
-    for i = 1, #list do
-        local p = list[i]
-        put(pools, short(p.x)) put(pools, short(p.y)) put(pools, p.z) put(pools, short(p.volume)) put(pools, short(p.given))
-        put(pools, short(p.age)) put(pools, short(p.time)) put(pools, p.id)
-        if p.id > lastId then lastId = p.id end
+    list, n = pools, 0
+    from = RB.Pools.list()
+    for i = 1, #from do
+        local p = from[i]
+        put(short(p.x), short(p.y), p.z, indexOf(POOL_KINDS, p.kind), p.shape, p.flip, short(p.dx), short(p.dy), short(p.scale), age(p.born))
+        put(short(p.grow), short(p.dry), short(p.wash), materialIndex(p.mat), 0)
     end
-    data.format, data.lastId, data.cellsPerTile = FORMAT, lastId, RB.Fluid.N
-    data.cells, data.spots, data.faces, data.pools = cells, spots, faces, pools
+    list = nil
+    data.format, data.spots, data.faces, data.pools = FORMAT, spots, faces, pools
+    data.cells, data.lastId, data.cellsPerTile = nil, nil, nil
+end
+
+local function value(v) if v == NONE then return nil end return v end
+
+-- A save from version 2: puddles were made of small cells there. Each becomes one dried puddle of about its size.
+local function readOldPuddles(data)
+    local d, per = data.cells, data.cellsPerTile
+    if not d or not per then return end
+    local groups = {}
+    for i = 1, #d - 8, 9 do
+        local id = d[i + 7]
+        local g = groups[id]
+        if not g then
+            g = { n = 0, x = 0, y = 0, z = d[i + 2], age = d[i + 5] }
+            groups[id] = g
+        end
+        g.n, g.x, g.y, g.age = g.n + 1, g.x + (d[i] + 0.5) / per, g.y + (d[i + 1] + 0.5) / per, min(g.age, d[i + 5])
+    end
+    for id, g in pairs(groups) do
+        local area = g.n / (per * per)
+        if area > 0.03 then
+            local x, y = g.x / g.n, g.y / g.n
+            local look = RB.tile(floor(x), floor(y), g.z).mat
+            local kind = look.look == "ragged" and "rag" or look.look == "soft" and "soft" or "pool"
+            local scale = max(0.4, min(1, sqrt(area / 0.2)))
+            local a = RB.hash(id, 7) * math.pi * 2
+            local dx, dy = math.cos(a), math.sin(a)
+            RB.Pools.restore({ x = x - dx * 0.5 * scale, y = y - dy * 0.5 * scale, z = g.z, kind = kind, shape = id % #RB.Shapes.outlines[kind],
+                flip = id % 2 == 0 and 1 or -1, dx = dx, dy = dy, scale = scale, born = RB.now - g.age - 20, grow = 4, dry = 500, wash = 0, mat = look })
+        end
+    end
 end
 
 function Save.read()
     ready = true
     local data = ModData.getOrCreate("RealisticBlood")
-    -- A save from before this version simply has nothing to put back.
+    if data.format == 1 then readOldPuddles(data) end
     if data.format ~= FORMAT then return end
     local now = RB.now
-    if data.cells and data.cellsPerTile == RB.Fluid.N then
-        local d, records = data.cells, {}
-        for i = 1, #d - CELL + 1, CELL do
-            records[#records + 1] = { cx = d[i], cy = d[i + 1], tz = d[i + 2], v = d[i + 3], s = d[i + 4], born = now - d[i + 5],
-                wash = d[i + 6], id = d[i + 7] }
-        end
-        RB.Fluid.restore(records, data.lastId or 1)
-    end
     local d = data.spots or {}
     for i = 1, #d - SPOT + 1, SPOT do
-        local look, onObject = d[i + 14], false
-        if look >= 10 then look, onObject = look - 10, true end
-        RB.Drops.restore({ x = d[i], y = d[i + 1], z = d[i + 2], tile = RB.tile(d[i + 3], d[i + 4], d[i + 5]), born = now - d[i + 6],
-            wash = d[i + 7], scale = d[i + 8], flesh = d[i + 9] == 1, mat = RB.MATERIALS[MATERIAL_NAMES[d[i + 10]] or ""],
-            long = d[i + 11] == 1, dir = d[i + 12], stretch = d[i + 13], look = look, onObject = onObject })
+        RB.Drops.restore({ kind = KINDS[d[i]] or "spot", x = d[i + 1], y = d[i + 2], tile = RB.tile(d[i + 3], d[i + 4], d[i + 5]), height = value(d[i + 6]),
+            along = d[i + 7], across = d[i + 8], dx = d[i + 9], dy = d[i + 10], flip = d[i + 11], look = d[i + 12], born = now - d[i + 13],
+            appear = d[i + 14], dry = d[i + 15], wait = value(d[i + 16]), fade = value(d[i + 17]), wash = d[i + 18], over = d[i + 19] == 1 })
     end
     d = data.faces or {}
     for i = 1, #d - FACE + 1, FACE do
-        RB.Faces.restore({ tile = RB.tile(d[i], d[i + 1], d[i + 2]), axis = d[i + 3], x = d[i + 4], y = d[i + 5], z = d[i + 6], u = d[i + 7],
-            bottom = d[i + 8], size = d[i + 9], volume = d[i + 10], len = d[i + 11], run = d[i + 12] == 1, seed = d[i + 13],
-            rough = d[i + 14] == 1, wall = d[i + 15] == 1, drip = d[i + 16] == 1, hang = d[i + 17] == 1, long = d[i + 18] > 0,
-            dir = d[i + 18] > 0 and d[i + 18] - 1 or 0, look = d[i + 19], born = now - d[i + 20], wash = d[i + 21], wait = 0 })
+        local axis = d[i + 4]
+        local kind = KINDS[d[i]] or "spot"
+        RB.Faces.restore({ kind = kind, tile = RB.tile(d[i + 1], d[i + 2], d[i + 3]), axis = axis, x = d[i + 5], y = d[i + 6], z = d[i + 7],
+            u = axis == 1 and d[i + 6] or d[i + 5], bottom = d[i + 8], top = d[i + 9], from = value(d[i + 10]), to = value(d[i + 11]), wall = d[i + 12] == 1,
+            rough = d[i + 13] == 1, alpha = d[i + 13] == 1 and 0.85 or 1, along = d[i + 14], across = d[i + 15], angle = d[i + 16], flip = d[i + 17],
+            look = d[i + 18], born = now - d[i + 19], appear = d[i + 20], dry = d[i + 21], wait = value(d[i + 22]), fade = value(d[i + 23]), wash = d[i + 24],
+            volume = d[i + 25], len = d[i + 26], run = d[i + 27] == 1, seed = d[i + 28], hang = d[i + 29] == 1, drip = d[i + 30] == 1, wait0 = 0 })
     end
     d = data.pools or {}
     for i = 1, #d - POOL + 1, POOL do
-        RB.Wounds.restorePool({ x = d[i], y = d[i + 1], z = d[i + 2], volume = d[i + 3], given = d[i + 4], age = d[i + 5], time = d[i + 6],
-            id = d[i + 7] })
+        RB.Pools.restore({ x = d[i], y = d[i + 1], z = d[i + 2], kind = POOL_KINDS[d[i + 3]] or "pool", shape = d[i + 4], flip = d[i + 5], dx = d[i + 6],
+            dy = d[i + 7], scale = d[i + 8], born = now - d[i + 9], grow = d[i + 10], dry = d[i + 11], wash = d[i + 12],
+            mat = RB.MATERIALS[MATERIAL_NAMES[d[i + 13]] or "Concrete"] })
     end
 end

@@ -3,31 +3,20 @@ require "RealisticBlood/RB_Core"
 
 local RB = RealisticBlood
 
--- hold: blood that stays on a cell and flows no further. rough: height of the bumps.
--- pin: extra depth needed to wet the next dry cell. soak / cap: how fast and how much is absorbed.
--- drain: how fast full ground still lets blood sink away. gloss: shine of wet blood. fresh / dark: colour of absorbed blood at first and after a while.
--- look: "smooth" keeps blood on top, "soft" spreads it through fibres, "ragged" breaks it up.
-local function material(m) return m end
-
+-- look: "smooth" keeps blood on top with a clean edge, "soft" soaks it up through fibres, "ragged" breaks it up between
+-- blades or lumps. gloss: shine of wet blood. fresh / dry: tint of the blood while wet and when dry (nil: the usual one).
+-- marks: how well small marks show. seams: 1 = joints between boards, 2 = joints both ways.
 RB.MATERIALS = {
-    Ceramic  = material { hold = 0.40, rough = 0.40, pin = 0.18, soak = 0, cap = 0, gloss = 1, look = "smooth" },
-    Metal    = material { hold = 0.40, rough = 0.40, pin = 0.18, soak = 0, cap = 0, gloss = 1, look = "smooth" },
-    Wood     = material { hold = 0.44, rough = 0.55, pin = 0.24, soak = 0.004, cap = 0.15, gloss = 0.85, look = "smooth",
-        fresh = { 0.26, 0.03, 0.02 }, dark = { 0.14, 0.03, 0.02 } },
-    Concrete = material { hold = 0.46, rough = 0.95, pin = 0.34, soak = 0.012, cap = 0.25, gloss = 0.6, look = "smooth",
-        fresh = { 0.27, 0.04, 0.03 }, dark = { 0.15, 0.04, 0.03 } },
-    Carpet   = material { hold = 0.20, rough = 0.25, pin = 0.12, soak = 0.22, cap = 0.55, gloss = 0.12, drain = 0.008, look = "soft",
-        fresh = { 0.34, 0.02, 0.02 }, dark = { 0.17, 0.02, 0.015 } },
-    Grass    = material { hold = 0.16, rough = 0.90, pin = 0.22, soak = 0.20, cap = 0.75, gloss = 0.12, drain = 0.02, look = "ragged",
-        fresh = { 0.26, 0.03, 0.015 }, dark = { 0.085, 0.022, 0.012 } },
-    Dirt     = material { hold = 0.22, rough = 0.80, pin = 0.24, soak = 0.13, cap = 0.70, gloss = 0.25, drain = 0.014, look = "ragged",
-        fresh = { 0.25, 0.03, 0.02 }, dark = { 0.10, 0.03, 0.02 } },
-    Gravel   = material { hold = 0.20, rough = 1.30, pin = 0.35, soak = 0.18, cap = 0.80, gloss = 0.2, drain = 0.03, look = "ragged",
-        fresh = { 0.28, 0.03, 0.02 }, dark = { 0.13, 0.03, 0.02 } },
-    Sand     = material { hold = 0.14, rough = 0.60, pin = 0.18, soak = 0.30, cap = 0.90, gloss = 0.05, drain = 0.03, look = "soft",
-        fresh = { 0.36, 0.05, 0.03 }, dark = { 0.18, 0.05, 0.03 } },
-    Snow     = material { hold = 0.16, rough = 0.50, pin = 0.18, soak = 0.22, cap = 0.80, gloss = 0.05, drain = 0.02, look = "soft",
-        fresh = { 0.62, 0.03, 0.04 }, dark = { 0.42, 0.03, 0.04 } },
+    Ceramic  = { look = "smooth", gloss = 1, marks = 1, seams = 2 },
+    Metal    = { look = "smooth", gloss = 1, marks = 1 },
+    Wood     = { look = "smooth", gloss = 0.8, marks = 1, seams = 1, dry = { 0.17, 0.065, 0.045 } },
+    Concrete = { look = "smooth", gloss = 0.6, marks = 0.95 },
+    Carpet   = { look = "soft", gloss = 0, marks = 0.85, fresh = { 0.30, 0.014, 0.014 }, dry = { 0.17, 0.06, 0.045 } },
+    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32, fresh = { 0.25, 0.014, 0.012 }, dry = { 0.12, 0.055, 0.03 } },
+    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6, fresh = { 0.25, 0.018, 0.014 }, dry = { 0.13, 0.06, 0.04 } },
+    Gravel   = { look = "ragged", gloss = 0.1, marks = 0.6, fresh = { 0.27, 0.016, 0.014 }, dry = { 0.14, 0.06, 0.04 } },
+    Sand     = { look = "soft", gloss = 0, marks = 0.7, fresh = { 0.33, 0.03, 0.02 }, dry = { 0.20, 0.09, 0.06 } },
+    Snow     = { look = "soft", gloss = 0, marks = 0.9, fresh = { 0.55, 0.025, 0.035 }, dry = { 0.36, 0.05, 0.05 } },
 }
 RB.MATERIALS.BrokenGlass = RB.MATERIALS.Ceramic
 
