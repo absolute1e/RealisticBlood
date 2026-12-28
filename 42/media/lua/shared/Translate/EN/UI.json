@@ -32,9 +32,13 @@
   "UI_RB_Walls_tip": "Drops stick to walls, fences, trees and furniture and run down.",
   "UI_RB_WallAmount": "Blood on walls: amount",
   "UI_RB_WallAmount_tip": "How much of the blood that hits a wall or furniture stays visible on it.",
-  "UI_RB_Quality": "Quality",
-  "UI_RB_Quality_tip": "How many drops, marks and puddles can exist at once. Lower it if the frame rate drops.",
+  "UI_RB_Quality": "Blood quality",
+  "UI_RB_Quality_tip": "How many particles, threads and marks can exist at once. Lower it if the frame rate drops.",
   "UI_RB_Quality_Low": "Low",
   "UI_RB_Quality_Medium": "Medium",
-  "UI_RB_Quality_High": "High"
+  "UI_RB_Quality_High": "High",
+  "UI_RB_Guard": "Fewer effects when FPS drops",
+  "UI_RB_Guard_tip": "While the frame rate is low, hits throw less mist, threads and drops. Marks and puddles stay as they are.",
+  "UI_RB_Debug": "Debug counter",
+  "UI_RB_Debug_tip": "Shows particles, marks, draw calls and the time the mod takes for each frame, and writes them to console.txt."
 }

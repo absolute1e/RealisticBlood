@@ -13,12 +13,13 @@ local floor, min, max, abs, cos, sin = math.floor, math.min, math.max, math.abs,
 
 -- count: shapes in the sheet. across: how many cells one row holds.
 local function sheet(name, w, h, cellW, cellH, count)
-    return { file = "media/textures/RB/RB_" .. name .. ".png", du = cellW / w, dv = cellH / h, across = w / cellW, count = count }
+    return { file = "media/textures/RB/RB_" .. name .. ".png", du = cellW / w, dv = cellH / h, across = floor(w / cellW), count = count }
 end
 
 Shapes.sheets = {
     spot = sheet("spot", 1024, 1024, 64, 64, 16),       -- 0-7 fell from above, 8-15 flew in along +x
     speck = sheet("speck", 1024, 2048, 128, 128, 8),    -- a scatter of fine dots, thinning out along +x
+    burst = sheet("burst", 2048, 1536, 192, 96, 8),     -- what a whole hit leaves: a fan of blots and dots along +x
     wall = sheet("wall", 1024, 2048, 128, 128, 8),      -- dark middle, pale halo, blots and dots
     run = sheet("run", 256, 2048, 32, 128, 8),
     mist = sheet("mist", 1024, 2048, 128, 128, 8),
@@ -160,7 +161,9 @@ end
 -- point: enough to be seen, and too little to show through bodies and walls.
 
 local STRIP = 0.34
-local FINE = 0.6      -- for small marks: there are many, and a small error does not show on them
+-- On open floor, with no wall or furniture near that blood could show through, the strips are wider. The player is
+-- drawn before the blood, so near the player's feet they must not be too wide; everybody else is drawn after it.
+local FINE, COARSE = 0.6, 1.25
 local ABOVE = 0.015
 
 local function nearest(poly, a, b)
@@ -251,7 +254,7 @@ local function isOpen(home, x0, x1, y0, y1)
     for y = y0, y1 do
         for x = x0, x1 do
             local tile = RB.tile(x, y, home.z)
-            if not tile.solid or tile.stairs or not Shapes.reach(home, x, y) then return false end
+            if not tile.solid or tile.stairs or tile.box or not Shapes.reach(home, x, y) then return false end
             if x > x0 and RB.blocked(tile, RB.tile(x - 1, y, home.z)) or y > y0 and RB.blocked(tile, RB.tile(x, y - 1, home.z)) then return false end
         end
     end
@@ -259,8 +262,8 @@ local function isOpen(home, x0, x1, y0, y1)
 end
 
 -- Lays a picture on the floor around (x, y). home: the tile the blood comes from; what cannot be reached
--- from there, behind a wall or under furniture, stays clean. height: lies on furniture at that height.
-function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height, fine)
+-- from there, behind a wall or under furniture, stays clean. height: lies on furniture at that height. coarse: far from the player.
+function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height, coarse)
     local list = {}
     set(shape, x, y, along, across, dx, dy, flip)
     if height then
@@ -271,10 +274,9 @@ function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height, fine)
     end
     local x0, x1 = nearest(shape, 1, 0)
     local y0, y1 = nearest(shape, 0, 1)
-    -- A small mark on open floor stays in one piece.
-    if fine and isOpen(home, floor(x0), floor(x1), floor(y0), floor(y1)) then
+    if isOpen(home, floor(x0), floor(x1 + 0.3), floor(y0), floor(y1 + 0.3)) then
         ground = home
-        addStrips(list, shape, 1, 1, home, onFloor, 0.02, FINE)
+        addStrips(list, shape, 1, 1, home, onFloor, 0.02, coarse and COARSE or FINE)
         return list
     end
     for ty = floor(y0), floor(y1) do
@@ -288,7 +290,7 @@ function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height, fine)
                     ty + (y0 < ty + EDGE and RB.blocked(tile, RB.tile(tx, ty - 1, z)) and EDGE or 0),
                     ty + 1 - (y1 > ty + 1 - EDGE and RB.blocked(tile, RB.tile(tx, ty + 1, z)) and EDGE or 0))
                 ground = tile
-                addStrips(list, tilePart, 1, 1, tile, onFloor, 0.02, fine and FINE)
+                addStrips(list, tilePart, 1, 1, tile, onFloor, 0.02)
             end
         end
     end

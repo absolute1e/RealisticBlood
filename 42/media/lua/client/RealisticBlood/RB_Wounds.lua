@@ -189,7 +189,7 @@ local function updateWound(w, dt)
         local v = push * RB.rnd(0.5, 1.1)
         local side = a + RB.bell() * 0.3
         RB.Drops.add(x, y, z + RB.rnd(-0.03, 0.01), cos(side) * v, sin(side) * v, RB.rnd(-0.3, 0.15) * push,
-            RB.rnd(0.65, 1.1), DROP_VOLUME)
+            RB.rnd(0.65, 1.1), DROP_VOLUME, "drip")
     end
     RB.Drops.source = nil
     return true
@@ -218,11 +218,63 @@ local function breaksSkull(kind, zone, lying, attacker, weapon)
     return RB.chance(p)
 end
 
+-- The game reports every pellet of a shotgun as a hit of its own. All reports on one target in one frame are one hit:
+-- they are collected here and answered together before the frame is over.
+local pending, waitingHits = {}, 0
+
+local function sameBlow(target)
+    for i = 1, waitingHits do
+        if pending[i].target == target then return pending[i] end
+    end
+    return nil
+end
+
+local function answer(h, share)
+    local target, kind, zone = h.target, h.kind, h.zone
+    local x, y, z = target:getX(), target:getY(), target:getZ() + zoneHeight(target, zone)
+    local tile = RB.tile(floor(x), floor(y), floor(target:getZ() + 0.01))
+    if h.lying then
+        x, y = lyingPoint(x, y, target:getAnimAngleRadians(), target:isFallOnFront(), zone)
+        z = target:getZ() + 0.1
+    end
+    local dx, dy, up0, up1, side = momentum(kind, h.reaction, h.fx, h.fy)
+    if h.lying then up0, up1 = 0.1, 0.7 end
+    -- how much of a shotgun's load hit: a few pellets from afar, most of them from close by
+    h.near = 0
+    if kind == "shotgun" then
+        local all = max(2, h.pellets)
+        h.near = max(0, min(1, 0.7 * min(1, (h.count - 1) / (all * 0.6)) + 0.3 * (1.25 - h.distance / 7)))
+    end
+    h.side, h.tile, h.chr, h.share = side, tile, target, share
+    RB.Drops.source = target
+    RB.Effects.hit(kind == "stomp" and "blunt" or kind, x, y, z, dx, dy, up0, up1, h)
+    RB.Drops.source = nil
+    openWound(target, kind, zone, h.fx, h.fy, zone == "head" and 1.2 or 1)
+    target:playBloodSplatterSound()
+end
+
+function Wounds.answerHits()
+    if waitingHits == 0 then return end
+    local n = waitingHits
+    waitingHits = 0
+    local share = n == 1 and 1 or max(0.4, 1.4 / n)
+    for i = 1, n do
+        answer(pending[i], share)
+        pending[i].target, pending[i].chr = nil, nil
+    end
+end
+
 function Wounds.onHit(attacker, target, weapon)
     if not attacker or not target or not weapon or not RB.enabled() then return end
     -- The game names a stand-in zombie as the attacker for some damage that nobody dealt by hand.
     if not instanceof(attacker, "IsoPlayer") then return end
     if target:isSkeleton() then return end
+    local h = sameBlow(target)
+    if h then
+        h.count = h.count + 1
+        if h.zone ~= "head" and hitZone(h.kind, target, h.reaction, h.lying) == "head" then h.zone = "head" end
+        return
+    end
     local kind = weaponKind(attacker, weapon)
     if not kind then return end
     RB.hideVanilla(10)
@@ -237,23 +289,16 @@ function Wounds.onHit(attacker, target, weapon)
     local power = 1
     if kind ~= "stomp" and not weapon:isRanged() then power = 0.8 + min(weapon:getMaxDamage(), 3) * 0.2 end
     if attacker:isCriticalHit() then power = power * 1.15 end
-
-    local x, y, z = target:getX(), target:getY(), target:getZ() + zoneHeight(target, zone)
-    if lying then
-        x, y = lyingPoint(x, y, target:getAnimAngleRadians(), target:isFallOnFront(), zone)
-        z = target:getZ() + 0.1
-    end
     -- An empty-handed punch or a stomp on the body bruises more than it cuts.
-    local soft = weapon:isOfWeaponCategory(WeaponCategory.UNARMED) and zone ~= "head"
-    if not soft then
-        RB.Drops.source = target
-        local dx, dy, up0, up1, side = momentum(kind, reaction, fx, fy)
-        if lying then up0, up1 = 0.1, 0.7 end
-        RB.Effects.hit(kind == "stomp" and "blunt" or kind, x, y, z, dx, dy, up0, up1,
-            { zone = zone, power = power, lying = lying, near = max(0, min(1, 1.25 - distance / 7)), side = side })
-        RB.Drops.source = nil
-        openWound(target, kind, zone, fx, fy, zone == "head" and 1.2 or 1)
-        target:playBloodSplatterSound()
+    if not (weapon:isOfWeaponCategory(WeaponCategory.UNARMED) and zone ~= "head") then
+        waitingHits = waitingHits + 1
+        h = pending[waitingHits]
+        if not h then
+            h = {}
+            pending[waitingHits] = h
+        end
+        h.target, h.kind, h.zone, h.reaction, h.lying, h.power = target, kind, zone, reaction, lying, power
+        h.fx, h.fy, h.distance, h.count, h.pellets = fx, fy, distance, 1, weapon:getProjectileCount()
     end
     if instanceof(target, "IsoZombie") then
         local dx, dy = momentum(kind, reaction, fx, fy)
@@ -353,18 +398,21 @@ function Wounds.onDeath(zombie)
     if not death then return end
     RB.hideVanilla(12)
     if death.size ~= POOL_SIZE.nose and not zombie:isAnimal() then soakClothes(zombie, death.zone) end
+    -- The blow that killed it is answered first.
+    Wounds.answerHits()
     RB.Drops.source = zombie
+    local tile = RB.tile(floor(zombie:getX()), floor(zombie:getY()), floor(zombie:getZ() + 0.01))
     if death.cause == "crushed" then
         local x, y, z = zombie:getX(), zombie:getY(), zombie:getZ() + ZONE_HEIGHT.head
         if death.lying then
             x, y = lyingPoint(x, y, zombie:getAnimAngleRadians(), zombie:isFallOnFront(), "head")
             z = zombie:getZ() + 0.1
         end
-        RB.Effects.crush(x, y, z, death.dx, death.dy, death.lying)
+        RB.Effects.crush(tile, x, y, z, death.dx, death.dy, death.lying)
     elseif death.cause == "vehicle" then
-        RB.Effects.run(zombie:getX(), zombie:getY(), zombie:getZ() + 0.35, death.dx, death.dy)
+        RB.Effects.run(tile, zombie:getX(), zombie:getY(), zombie:getZ() + 0.35, death.dx, death.dy)
     elseif death.cause == "blast" then
-        RB.Effects.hit("blast", zombie:getX(), zombie:getY(), zombie:getZ() + 0.4, death.dx, death.dy, 0, 0.8, { zone = "chest", power = 1 })
+        RB.Effects.hit("blast", zombie:getX(), zombie:getY(), zombie:getZ() + 0.4, death.dx, death.dy, 0, 0.8, { zone = "chest", power = 1, tile = tile, chr = zombie })
     end
     RB.Drops.source = nil
     death.at = RB.now
@@ -434,5 +482,6 @@ end
 
 function Wounds.reset()
     wounds, lastHits, waiting, blasts = {}, {}, {}, {}
+    waitingHits = 0
     tidyTimer = 0
 end

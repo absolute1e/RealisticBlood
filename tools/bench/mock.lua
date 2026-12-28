@@ -62,7 +62,7 @@ BodyScans=0
 function Sq:getStaticMovingObjects() BodyScans=BodyScans+1 local l={} for _,a in ipairs(Actors) do if a.class=="body" and not a.gone and floor(a.x)==self.x and floor(a.y)==self.y and floor(a.z)==self.z then l[#l+1]=a end end return {size=function() return #l end,get=function(_,i) return l[i+1] end} end
 function Sq:getX() return self.x end function Sq:getY() return self.y end function Sq:getZ() return self.z end
 function Sq:getPlayerCutawayFlag(p,t) assert(t) return World.cut end
-function getTimestampMs() return 1 end
+function getTimestampMs() return math.floor(nanos()/1e6) end
 function Sq:getApparentZ(fx,fy) return self.z+(1-fy) end
 function Sq:isBlockedTo(o)
   if o.x<self.x then return World.walls["W"..self.k]==true end
@@ -126,15 +126,17 @@ Player=newChr("IsoPlayer",100,100,0)
 function getPlayer() return Player end
 function Chr:isLocalPlayer() return true end
 function getSpecificPlayer(i) return i==0 and Player or nil end
+FPS=60 function getAverageFPS() return FPS end
+UIFont={Small=1} function getTextManager() return {DrawString=function() end} end
 function getNumActivePlayers() return 1 end
-function weapon(cat,dmg,ranged,falloff) return {isRanged=function() return ranged==true end,isRangeFalloff=function() return falloff==true end,
+function weapon(cat,dmg,ranged,falloff) return {getProjectileCount=function() return falloff and 9 or 1 end,isRanged=function() return ranged==true end,isRangeFalloff=function() return falloff==true end,
  getProjectileCount=function() return falloff and 9 or 1 end,getMaxDamage=function() return dmg end,isOfWeaponCategory=function(_,c) assert(c) return c==cat end} end
 -- drawing
 Draws=0 Record=false
 local masks=0
 IsoSpriteManager={instance={}}
 IsoSprite={CreateSprite=function() return {LoadSingleTexture=function(s,p) s.path=p end} end}
-Anchor=nil CAMX,CAMY=6400.4,3111.3
+Anchor=nil CAMX,CAMY=-959.6,5860.3
 IsoSpriteInstance={new=function(sp) return {setScale=function() end,render=function(s,obj,x,y,z,dir,ox,oy,c,prep) assert(MaskOff,"mask") assert(obj==Carrier and Carrier.out,"carrier") assert(c.a==0) assert(x==x and y==y and z==z) Anchor=x+y+2*z end} end}
 local function num(v) assert(type(v)=="number" and v==v and v>-1e8 and v<1e8,"bad number") return v end
 Renderer={glDepthMask=function(_,v) MaskOff=not v end,renderPoly=function(_,t,x1,y1,x2,y2,x3,y3,x4,y4,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4)
@@ -171,3 +173,5 @@ function die(z,delay,front) z.dead=true fire("OnZombieDead",z) run(delay or 1) z
  table.insert(Actors,b) fire("OnDeadBodySpawn",b) return b end
 function hit(p,z,w) fire("OnWeaponSwing",p,w) fire("OnWeaponHitCharacter",p,z,w,1) end
 function clear() World.walls={} World.tables={} World.mat={} World.defaultMat='Ceramic' World.solidObj={} World.trees={} World.fence={} World.edges={} World.roof=nil World.unloaded=nil World.vehicles={} World.snow=false World.cut=0 World.stains={} World.wallstains={} World.holes={} World.water={} World.stairs={} World.raining=false World.visible=true Actors={} squares={} fire("OnMainMenuEnter") fire("OnGameStart") end
+function ALL(w) local t={} RB=RB or RealisticBlood if not RB then return t end RB.Store.each(w=="p",function(m) if w=="p" or (w=="f")==(m.axis~=nil) then t[#t+1]=m end end) return t end
+function PART(k) local t={} for _,p in ipairs(RealisticBlood.Drops.air()) do if p.kind==k then t[#t+1]=p end end return t end

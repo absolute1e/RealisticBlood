@@ -3,6 +3,7 @@ require "RealisticBlood/RB_Render"
 require "RealisticBlood/RB_Save"
 
 local RB = RealisticBlood
+local Meter = RB.Meter
 local min = math.min
 
 local rainTimer = 0
@@ -10,6 +11,7 @@ local rainTimer = 0
 local function onTick()
     local seconds = min(getGameTime():getMultipliedSecondsSinceLastUpdate(), 5)
     if seconds <= 0 then return end
+    Meter.start()
     RB.now = RB.now + seconds
     RB.updateVanilla(seconds)
     rainTimer = rainTimer + seconds
@@ -17,14 +19,16 @@ local function onTick()
         rainTimer = 0
         RB.raining = getClimateManager():isRaining()
     end
+    if RB.raining then RB.addRain(seconds) end
+    RB.guard(seconds)
     -- Long frames and fast forward are simulated in slow motion instead of in one huge step.
     local dt = min(seconds, 0.1)
+    RB.Wounds.answerHits()
     RB.Wounds.update(dt)
-    RB.Drops.update(dt)
+    RB.Drops.update()
     RB.Faces.update(dt)
-    RB.Effects.update(dt)
-    RB.Pools.update(seconds)
     RB.updateObjects(seconds)
+    Meter.logic()
 end
 
 local function onSwing(player, weapon)
@@ -50,9 +54,10 @@ local function reset()
     RB.resetObjects()
     RB.Faces.reset()
     RB.Drops.reset()
-    RB.Effects.reset()
+    RB.Store.reset()
     RB.Pools.reset()
     RB.Render.reset()
+    RB.Bodies.reset()
 end
 
 Events.OnTick.Add(onTick)
@@ -63,10 +68,11 @@ Events.OnThrowableExplode.Add(function(trap, square) RB.Wounds.onExplosion(trap,
 Events.OnZombieDead.Add(function(zombie) RB.Wounds.onDeath(zombie) end)
 Events.OnDeadBodySpawn.Add(function(body)
     RB.Wounds.onBody(body)
-    RB.Render.bodySpawned(body)
+    RB.Bodies.spawned(body)
 end)
 Events.RenderOpaqueObjectsInWorld.Add(function(playerIndex) RB.Render.ground(playerIndex) end)
 Events.OnPostRender.Add(function() RB.Render.air() end)
+Events.OnPostUIDraw.Add(function() Meter.frame() end)
 Events.OnPlayerDeath.Add(RB.restoreVanilla)
 Events.OnGameStart.Add(function()
     reset()

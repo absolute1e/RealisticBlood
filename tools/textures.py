@@ -95,11 +95,11 @@ if want('burst'):  # what a whole hit leaves on the floor: blots, streaks and do
             e=blob(rng,X,Y,u,v,r,rag,st,ang,n); m=e<d; d=np.where(m,e,d); F=np.where(m,f+np.clip(-e/r,0,1)*.3,F)
         spread=rng.uniform(.13,.22)
         for i in range(rng.integers(5,9)):   # heavy blots
-            u=-62+rng.beta(1.6,2.2)*120; v=np.clip(rng.normal()*(5+(u+90)*spread*.7),-36,36); add(u,v,rng.uniform(3.2,7.5),.38,rng.uniform(1.4,3),math.atan2(v,u+95)+rng.normal()*.08,8,.7)
+            u=-62+rng.beta(1.6,2.2)*120; v=np.clip(rng.normal()*(5+(u+90)*spread*.7),-36,36); add(u,v,rng.uniform(2.6,5.8),.27,rng.uniform(1.5,3.2),math.atan2(v,u+95)+rng.normal()*.08,8,.7)
         for i in range(rng.integers(8,13)):  # thin streaks
             u=-70+rng.beta(1.4,1.6)*145; v=np.clip(rng.normal()*(4+(u+90)*spread),-41,41); add(u,v,rng.uniform(.8,1.5),.3,rng.uniform(5,9),math.atan2(v,u+95),4,rng.uniform(.15,.5))
         for i in range(rng.integers(90,130)):  # dots
-            u=-86+rng.beta(1.3,1.9)*176; v=rng.normal()*(5+(u+90)*spread*1.15); v=np.clip(v,-44,44); r=min(1.05+rng.exponential(.7),4)*(1.1-.35*(u+86)/176)
+            u=-86+rng.beta(1.3,1.9)*176; v=rng.normal()*(5+(u+90)*spread*1.15); v=np.clip(v,-44,44); r=min(.8+rng.exponential(.62),3.4)*(1.1-.35*(u+86)/176)
             add(u,v,r,.22,rng.uniform(1.2,3),math.atan2(v,u+95)+rng.normal()*.1,4,rng.uniform(0,.6))
         A=smooth(.5-d/1.7); M=A>.4; F=np.where(M,rank(F,M),0); L=np.where(d<-1.6,.55,.85)
         for j in range(16):

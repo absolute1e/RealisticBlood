@@ -4,7 +4,7 @@ require "PZAPI/ModOptions"
 RealisticBlood = RealisticBlood or {}
 local RB = RealisticBlood
 
-RB.VERSION = "3.0.0"
+RB.VERSION = "3.1 (test 1)"
 RB.now = 0            -- seconds of unpaused play time since the world was loaded
 RB.raining = false
 
@@ -44,11 +44,13 @@ end
 
 ---------------------------------------------------------------- settings
 
--- Upper limits of everything that exists at the same time.
+-- Upper limits. hit: particles of one hit on one target. active: particles on the screen. threads: strings of one hit.
+-- patches: large marks one hit leaves. marks, pools: how many exist on the map. onTile, onFace: marks on one tile or one
+-- side of it; what comes on top melts into them.
 local QUALITY = {
-    { drops = 90,  puffs = 10, threads = 60,  spots = 220, pools = 40,  faces = 90 },
-    { drops = 180, puffs = 22, threads = 140, spots = 480, pools = 90,  faces = 200 },
-    { drops = 320, puffs = 40, threads = 260, spots = 900, pools = 160, faces = 380 },
+    { hit = 14, active = 60,  threads = 5,  patches = 1, marks = 150, pools = 40,  onTile = 4, onFace = 3 },
+    { hit = 25, active = 120, threads = 9,  patches = 2, marks = 320, pools = 80,  onTile = 6, onFace = 5 },
+    { hit = 36, active = 200, threads = 15, patches = 3, marks = 600, pools = 150, onTile = 9, onFace = 8 },
 }
 
 local options = PZAPI.ModOptions:create("RealisticBlood", getText("UI_RB_Title"))
@@ -78,8 +80,28 @@ local optQuality = options:addComboBox("quality", getText("UI_RB_Quality"), getT
 optQuality:addItem("UI_RB_Quality_Low", false)
 optQuality:addItem("UI_RB_Quality_Medium", true)
 optQuality:addItem("UI_RB_Quality_High", false)
+local optGuard = tick("fpsGuard", "Guard", true)
+local optDebug = tick("debug", "Debug", false)
 
 function RB.limits() return QUALITY[optQuality:getValue()] or QUALITY[2] end
+function RB.debug() return optDebug:getValue() == true end
+
+-- How much of the short-lived effects is shown: 1, or less while the frame rate is down.
+RB.load = 1
+local usual, guardTimer = 60, 0
+
+function RB.guard(seconds)
+    guardTimer = guardTimer + seconds
+    if guardTimer < 0.5 then return end
+    guardTimer = 0
+    if not optGuard:getValue() then
+        RB.load = 1
+        return
+    end
+    local fps = getAverageFPS()
+    usual = max(fps, usual - usual * 0.01)
+    if fps < 28 or fps < usual * 0.6 then RB.load = max(0.35, RB.load - 0.25) else RB.load = min(1, RB.load + 0.1) end
+end
 function RB.wallsEnabled() return optWalls:getValue() and optWallAmount:getValue() > 0 end
 function RB.wallAmount() return optWallAmount:getValue() end
 function RB.poolSize() return optPool:getValue() end
@@ -140,7 +162,7 @@ function RB.setTimes(m, small)
     else
         m.dry = RB.rnd(120, 240)
     end
-    m.wash = 0
+    m.wash, m.dryAt = 0, RB.rain
     return m
 end
 
@@ -150,6 +172,14 @@ function RB.hurry(m)
     m.hurried = true
     m.born, m.wait, m.fade = RB.now - m.appear - m.dry * optDry:getValue(), 0, 5 / optFade:getValue()
 end
+
+function RB.isDry(m) return RB.now >= m.born + m.appear + m.dry * optDry:getValue() end
+
+function RB.keepsSmall() return optKeep:getValue() == true end
+function RB.fadeSpeed() return optFade:getValue() end
+
+-- Seconds until a small mark begins to vanish.
+function RB.fadesIn(m) return m.born + m.appear + m.dry * optDry:getValue() + m.wait - RB.now end
 
 function RB.drySpeed() return optDry:getValue() end
 
@@ -216,11 +246,14 @@ local function levelFactor()
     return LEVEL_FACTOR[vanillaLevel or bloodOption():getValue()] or 1
 end
 
--- How much of a mark rain washes away in some seconds; 1 = all of it. It takes about a game hour.
-function RB.washing(seconds) return seconds / (getGameTime():getMinutesPerDay() * 2.5) end
-
--- Grows whenever marks or puddles are removed and the lists of them are closed up.
-RB.removed = 0
+-- How much rain has fallen since the game was started; 1 washes blood away, that takes about a game hour. A mark
+-- remembers the value from when it was made, so nobody has to go through all marks while it rains.
+RB.rain = 0
+function RB.addRain(seconds) RB.rain = RB.rain + seconds / (getGameTime():getMinutesPerDay() * 2.5) end
+function RB.washed(m, tile)
+    if not tile.outside then m.dryAt = RB.rain end
+    return m.wash + RB.rain - (m.dryAt or RB.rain)
+end
 
 function RB.enabled() return optEnabled:getValue() == true and levelFactor() > 0 end
 function RB.amount() return optAmount:getValue() * optTotal:getValue() * levelFactor() end
@@ -230,6 +263,8 @@ function RB.flowAmount() return optFlow:getValue() * optTotal:getValue() * level
 -- One small record per map tile, so the simulation does not query the game for every drop.
 
 local tiles = {}
+local known = 0
+local MOST_TILES = 5000    -- then the table is started anew; what still needs a record keeps it
 local TILE_REFRESH = 1.5
 local LIGHT_REFRESH = 0.2
 
@@ -257,7 +292,9 @@ function RB.tile(x, y, z)
     local key = ((z + 32) * 1048576 + y) * 1048576 + x
     local tile = tiles[key]
     if not tile then
-        tile = { x = x, y = y, z = z, light = {}, mat = RB.MATERIALS.Concrete }
+        if known >= MOST_TILES then tiles, known = {}, 0 end
+        known = known + 1
+        tile = { x = x, y = y, z = z, light = {}, mat = RB.MATERIALS.Concrete, marks = 0, east = 0, south = 0 }
         tiles[key] = tile
         refreshTile(tile)
     elseif RB.now - tile.checked > TILE_REFRESH then
@@ -309,6 +346,6 @@ function RB.light(tile, playerIndex)
 end
 
 function RB.resetCore()
-    RB.now = 0
-    tiles = {}
+    RB.now, RB.rain, RB.load = 0, 0, 1
+    tiles, known = {}, 0
 end
