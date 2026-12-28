@@ -22,12 +22,20 @@ local floor, min, max, abs, cos, sin, atan2 = math.floor, math.min, math.max, ma
 local PI = math.pi
 
 local TURNED = RB.TURNED
+Floor.MOST_ON_TILE = 60   -- marks on one tile; the same for every quality, so that changing it never touches old blood
 local PIECES = 30         -- pieces hung up in one frame at most, more while a game is being loaded
 local OVERLAP = 6         -- frames a mark is still drawn the old way after it was hung up, until the floor shows it
 
 ---------------------------------------------------------------- which picture
 
 local function round(v) return floor(v + 0.5) end
+
+-- The nearest place that is a whole pixel on the map: the game puts the pictures of the floor on whole pixels, and a mark must not
+-- move when it becomes one of them.
+function Floor.toPixel(x, y)
+    local a, b = round((x - y) * 64) / 64, round((x + y) * 32) / 32
+    return (a + b) / 2, (b - a) / 2
+end
 
 -- The direction nearest to (dx, dy) that there is a picture for: its number and itself.
 function Floor.direction(kind, dx, dy)
@@ -133,9 +141,13 @@ local function cellAt(x, y, z)
     return cell
 end
 
+-- The game takes no notice of the colour such a sprite is given: it puts the light of the tile in its place. The colour of blood is in the picture.
+local white = nil
+
 local function hang(cell, p)
+    if not white then white = ColorInfo.new(1, 1, 1, 1) end
     -- the numbers say how far the sprite is shifted to the left and up
-    cell.object:AttachExistingAnim(p.sprite, -p.sx, -p.sy, false, 0, false, 0, p.tint)
+    cell.object:AttachExistingAnim(p.sprite, -p.sx, -p.sy, false, 0, false, 0, white)
     local list = cell.object:getAttachedAnimSprite()
     p.inst, p.cell = list:get(list:size() - 1), cell
     p.inst:SetAlpha(p.alpha)
@@ -166,6 +178,7 @@ local function remove(p)
             end
         end
         pieces[#pieces] = nil
+        if p.layer == 1 then cell.marks = (cell.marks or 1) - 1 end
     end
     giveBack(p)
 end
@@ -202,31 +215,31 @@ local function thinOut(cell, mark)
 end
 
 local function insert(cell, p)
-    if #cell.pieces >= RB.limits().onFloor then thinOut(cell, p.mark) end
+    -- every mark has one dry layer: they are counted, not the layers that come and go while it dries
+    if p.layer == 1 then
+        if (cell.marks or 0) >= Floor.MOST_ON_TILE then thinOut(cell, p.mark) end
+        cell.marks = (cell.marks or 0) + 1
+    end
     cell.pieces[#cell.pieces + 1] = p
     hang(cell, p)
 end
 
 ---------------------------------------------------------------- how a mark looks now
 
-local tints = {}
-
-local function tintOf(c, k)
-    local key = c
-    if not tints[key] then tints[key] = ColorInfo.new(c[1], c[2], c[3], 1) end
-    return tints[key]
-end
+-- The one place that says what colour blood has. The pictures for the floor are painted with these colours, and whatever is still
+-- drawn the usual way is tinted with them. Boards, tiles and concrete: "hard"; grass, earth, sand and carpet: "soft".
+function RB.colours(mat) return mat.colours or RB.COLOURS[mat.look == "smooth" and "hard" or "soft"] end
 
 local DRY, FRESH_NEXT, FRESH, GLOSS = 1, 2, 3, 4      -- the pictures a mark may need at the same time
-local GONE = 6                                       -- no frame: this layer has nothing left
+local GONE = 99                                      -- no frame: this layer has nothing left
 
 local look = { frame = { 0, 0, 0, 0 }, alpha = { 0, 0, 0, 0 } }
 
 -- Of the time between two frames the first part shows just one of them.
 local function mix(part) return max(0, (part - 0.4) / 0.6) end
 
--- Fills in the frames and strengths. Frames of the sheets: 0 to 4 are the fresh layer after 0, 3, 6, 9, 12 of 15 steps, 5 is the dry one, 6
--- the shine. Returns nil if nothing is to be seen, false if the mark is gone for good.
+-- Fills in the frames and strengths. Frames of the sheets: 0 to 4 are the fresh layer after 0, 3, 6, 9, 12 of 15 steps, 5 is the dry one (of
+-- marks that vanish 5 to 9, the same steps again), 6 the shine of puddles. Returns nil if nothing is to be seen, false if the mark is gone for good.
 local function lookAt(m)
     local frame, alpha = look.frame, look.alpha
     for i = 1, 4 do frame[i], alpha[i] = GONE, 0 end
@@ -246,14 +259,14 @@ local function lookAt(m)
         if not s then return s end
         all = (1 - wash) * (mat.look == "smooth" and 0.95 or 0.4 + 0.45 * mat.marks)
         if m.kind == "flesh" then
-            frame[DRY], alpha[DRY] = 1, s.dry
-            frame[FRESH], alpha[FRESH] = 0, s.fresh and 1 or 0
+            frame[DRY], alpha[DRY] = 1, s.dry > 0 and 1 or 0
+            frame[FRESH], alpha[FRESH] = 0, s.fresh and (s.dry > 0 and 1 - s.fresh / RB.LAST or 1) or 0
             return look, 1 - wash
         end
         if m.small then
             -- the dry layer vanishes the same way the fresh one did before
             local k = round(s.eaten / 3)
-            frame[DRY], alpha[DRY] = k, k < 5 and s.dry * 0.92 or 0
+            frame[DRY], alpha[DRY] = 5 + min(k, 4), k < 5 and s.dry * 0.92 or 0
         else frame[DRY], alpha[DRY] = 5, s.dry end
         if s.fresh then fresh, last = s.fresh / 3, 5 end
     end
@@ -269,17 +282,6 @@ end
 local MIN = 0.01
 
 ---------------------------------------------------------------- hanging up
-
-local DRIED, DRIED_SMALL, WET, SHINE = { 0.19, 0.075, 0.052 }, { 0.24, 0.09, 0.062 }, { 0.37, 0.016, 0.016 }, { 0.62, 0.42, 0.42 }
-local MEAT, MEAT_DRY = { 0.5, 0.1, 0.09 }, { 0.28, 0.1, 0.07 }
-
-local function tintFor(m, layer)
-    local mat = m.tile.mat
-    if m.kind == "flesh" then return tintOf(layer == DRY and MEAT_DRY or MEAT) end
-    if layer == GLOSS then return tintOf(SHINE) end
-    if layer == DRY then return tintOf(mat.dry or (m.small and DRIED_SMALL or DRIED)) end
-    return tintOf(mat.fresh or WET)
-end
 
 -- True if a mark can become a part of the floor. Blood on tables, stairs and in snow (the game draws snow over the floor) cannot.
 function Floor.takes(m)
@@ -307,7 +309,6 @@ local function addPiece(m, at, layer, frame, alpha)
     if not p then return nil end
     p.mark, p.layer, p.at = m, layer, at
     p.u, p.v, p.w, p.h, p.step, p.sx, p.sy = at.u, at.v, at.w, at.h, at.step, at.sx, at.sy
-    p.tint = tintFor(m, layer)
     p.frame, p.alpha = nil, 0
     setLook(p, frame, alpha)
     insert(at.cell, p)
@@ -319,14 +320,15 @@ end
 -- What a layer shows now: its frame and strength; strength 0 if nothing.
 local function shown(state, layer, all)
     local frame, alpha = state.frame[layer], floor(state.alpha[layer] * all * 50 + 0.5) / 50
-    if (frame >= GONE and layer ~= GLOSS) or alpha < MIN then return 0, 0 end
+    if frame >= GONE or alpha < MIN then return 0, 0 end
     return frame, alpha
 end
 
 -- Hangs up a mark. Returns how many pieces, or nil if the map or a sheet is not there yet.
 local function hangUp(m)
     local t = TURNED[m.turned]
-    local index = ((m.size - 1) * t.shapes + m.shape) * t.dirs + m.dir
+    local ground = t.grounds == 2 and m.tile.mat.look ~= "smooth" and 1 or 0
+    local index = (((ground * #t.sizes + m.size - 1) * t.shapes + m.shape) * t.dirs) + m.dir
     local at, i = t.at, index * 7
     local sheet, u, v, w, h = at[i + 1], at[i + 2], at[i + 3], at[i + 4], at[i + 5]
     if not sheetOf(sheet) then return nil end
@@ -369,7 +371,7 @@ local function hangUp(m)
     m.hung, m.places, m.hungAt = {}, places, Floor.frame
     for layer = 1, 4 do
         local frame, alpha = shown(state, layer, all)
-        if alpha > 0 or (layer == DRY and m.kind ~= "flesh") then
+        if alpha > 0 or layer == DRY then
             for k = 1, count do
                 if not addPiece(m, places[k], layer, frame, alpha) then break end
             end
@@ -401,6 +403,8 @@ end
 
 -- Brings the pieces of a mark up to date: layers that begin to show are added, those that are gone are taken down.
 local has = { false, false, false, false }
+local STEP = 0.12
+local function washing(m) return RB.raining and m.tile.outside end
 local function refresh(m)
     local hung = m.hung
     if not hung then return end
@@ -413,8 +417,16 @@ local function refresh(m)
     local changed = false
     for layer = 1, 4 do has[layer] = false end
     -- once no fresh blood is left only the dry layer stays
-    local onlyDry = shown(state, DRY, all) >= 0 and state.alpha[DRY] >= 1 and state.alpha[FRESH] < MIN and state.alpha[FRESH_NEXT] < MIN
+    local onlyDry = state.alpha[DRY] > 0.5 and state.alpha[FRESH] < MIN and state.alpha[FRESH_NEXT] < MIN
     local keep, n = 0, #hung
+    -- Blood dries in steps: small changes wait, because every one makes the game draw the picture of the chunk anew.
+    local step = onlyDry or washing(m)
+    for i = 1, n do
+        local p = hung[i]
+        local frame, alpha = shown(state, p.layer, all)
+        if (alpha > 0 and frame ~= p.frame) or abs(alpha - p.alpha) >= STEP then step = true end
+    end
+    if not step then return end
     for i = 1, n do
         local p = hung[i]
         has[p.layer] = true
@@ -441,6 +453,7 @@ local function refresh(m)
         end
     end
     if changed then dirtyPlaces(m) end
+    return m.hung ~= nil
 end
 
 ---------------------------------------------------------------- the work of a frame
@@ -496,16 +509,16 @@ end
 function Floor.dry(c)
     if RB.now < (c.refreshAt or 0) then return false end
     local soonest = 99999999
-    local budget = 90
+    -- in one go if possible: every part of the work makes the game draw the picture of the chunk again
+    local budget = 400
     for pass = 1, 2 do
         local list = pass == 1 and c.marks or c.pools
         for i = 1, #list do
             local m = list[i]
             if m.hung and not m.gone then
-                if (m.refreshAt or 0) <= RB.now + 1 then
+                if (m.refreshAt or 0) <= RB.now + 3 then
                     if budget > 0 then
-                        budget = budget - #m.hung - 1
-                        refresh(m)
+                        budget = budget - (refresh(m) and #m.hung + 4 or 1)
                         m.refreshAt = RB.now + nextChange(m)
                     end
                 end
@@ -513,7 +526,7 @@ function Floor.dry(c)
             end
         end
     end
-    c.refreshAt = max(RB.now + (budget > 0 and 3 or 0.05), soonest)
+    c.refreshAt = max(RB.now + (budget > 0 and 6 or 0.05), soonest)
     if budget <= 0 then c.refreshAt = RB.now + 0.05 end
     return true
 end
@@ -537,8 +550,9 @@ local function forget(c)
             if m.hung then
                 for k = 1, #m.hung do
                     local p = m.hung[k]
-                    p.inst = nil
-                    giveBack(p)
+                    local cell = p.cell
+                    -- a part of it may lie on a neighbour that was there all the time
+                    if cell and cells[keyOf(cell.x, cell.y, cell.z)] == cell then remove(p) else giveBack(p) end
                 end
                 m.hung = nil
             end

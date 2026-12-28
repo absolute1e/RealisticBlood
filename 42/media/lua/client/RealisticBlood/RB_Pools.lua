@@ -102,7 +102,8 @@ local KIND = { smooth = "pool", ragged = "rag", soft = "soft" }
 local function lay(p)
     local s = p.scale
     local ahead = (Shapes.POOL_W / 2 - Shapes.POOL_START) * s
-    p.midX, p.midY = p.x + p.dx * ahead, p.y + p.dy * ahead
+    p.midX, p.midY = Floor.toPixel(p.x + p.dx * ahead, p.y + p.dy * ahead)
+    p.x, p.y = p.midX - p.dx * ahead, p.midY - p.dy * ahead
     p.area = outlineOf(p).area * s * s
     p.isPool, p.tile = true, RB.tile(floor(p.x), floor(p.y), p.z)
 end

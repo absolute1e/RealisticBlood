@@ -28,7 +28,7 @@ Vector3f={new=function() return {} end} IsoDirections={N="N"}
 function instanceof(o,c) return o.class==(c=="IsoDeadBody" and "body" or c) end
 local function k(x,y,z) return x..","..y..","..z end
 World.mat={} World.defaultMat="Ceramic" World.solidObj={} World.trees={} World.fence={} World.vehicles={} World.people=nil World.snow=false World.cut=0
-local info={getR=function() return 1 end,getG=function() return 1 end,getB=function() return 1 end}
+local info={getR=function() return LIGHT[1] end,getG=function() return LIGHT[2] end,getB=function() return LIGHT[3] end}
 local squares={}
 local Sq={}
 Sq.__index=Sq
@@ -51,7 +51,8 @@ function Sq:floorObj() if not self.solid then return nil end if not self.fo then
   local al={size=function() return #at end,get=function(_,i) assert(at[i+1]) return at[i+1] end,indexOf=function(_,q) for i=1,#at do if at[i]==q then return i-1 end end return -1 end}
   o.at=at o.AttachExistingAnim=function(_,spr,ox,oy,a,b,c,d,tint) assert(spr.tex and ox==floor(ox) and oy==floor(oy) and tint) local i={spr=spr,sx=-ox,sy=-oy,alpha=1,tint=tint} i.SetAlpha=function(s,v) assert(v>=0 and v<=1) s.alpha=v end i.SetTargetAlpha=function() end at[#at+1]=i Hangs=(Hangs or 0)+1 sq.dirty=true end
   o.getAttachedAnimSprite=function() return al end o.RemoveAttachedAnim=function(_,i) assert(at[i+1]) table.remove(at,i+1) sq.dirty=true end self.fo=o end return self.fo end
-function Sq:getFloor() return self:floorObj() end function Sq:invalidateRenderChunkLevel(f) assert(f) Invalid=(Invalid or 0)+1 end FBORenderChunk={DIRTY_REDRAW=1024}
+LIGHT={1,1,1} function Sq:getVertLight(i,p) assert(p) local r,g,b=floor(LIGHT[1]*255+.5),floor(LIGHT[2]*255+.5),floor(LIGHT[3]*255+.5) return 255*16777216+b*65536+g*256+r-4294967296 end
+function Sq:getFloor() return self:floorObj() end function Sq:invalidateRenderChunkLevel(f) assert(f) Invalid=(Invalid or 0)+1 local k=math.floor(self.x/8)..','..math.floor(self.y/8)..','..RealisticBlood.Floor.frame InvSeen=InvSeen or {} if not InvSeen[k] then InvSeen[k]=true Redraws=(Redraws or 0)+1 end end FBORenderChunk={DIRTY_REDRAW=1024}
 function Sq:getObjects() local l={} if self.solid then l[1]=self:floorObj() else l[1]=obj(World.mat[self.k] or World.defaultMat) end
   if World.tables[self.k] then l[#l+1]=obj(nil,World.tables[self.k],"solidtrans",true,nil) end
   if World.solidObj[self.k] then l[#l+1]=obj(nil,0,"solid",false,{}) end
@@ -178,7 +179,7 @@ function snap(name)
  for t,h in pairs(World.tables) do emit("T",t,h) end
  for _,a in ipairs(Actors) do if not a.gone then emit("A",a.class,a.x,a.y,a.z,a.angle,(a.floor or a.class=="body") and 1 or 0,a.front and 1 or 0) end end
  for key,l in pairs(World.edges) do emit("K",key,l.kind) end if World.roof then emit("Q",World.roof) end
- for kk,q in pairs(squares) do if q.fo then for n,i in ipairs(q.fo.at) do local t=i.spr.tex local L=q:getLightInfo(0) if i.alpha>0 then emit("X",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,i.tint.r,i.tint.g,i.tint.b,i.alpha,L:getR(),L:getG(),L:getB()) end end end end
+ for kk,q in pairs(squares) do if q.fo then for n,i in ipairs(q.fo.at) do local t=i.spr.tex local L=q:getLightInfo(0) if i.alpha>0 then emit("X",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,1,1,1,i.alpha,LIGHT[1],LIGHT[2],LIGHT[3]) end end end end
  emit("G") fire("RenderOpaqueObjectsInWorld",0,1,1,0) emit("O") fire("OnPostRender") Record=false openOut("/dev/null") end
 function die(z,delay,front) z.dead=true fire("OnZombieDead",z) run(delay or 1) z.floor=true run(0.5)
  local b=newChr("body",z.x,z.y,z.angle) b.front=front b.md={} for k2,v in pairs(z:getModData()) do b.md[k2]=v end z.gone=true

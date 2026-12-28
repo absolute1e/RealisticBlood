@@ -4,7 +4,7 @@ require "PZAPI/ModOptions"
 RealisticBlood = RealisticBlood or {}
 local RB = RealisticBlood
 
-RB.VERSION = "3.1 (test 3)"
+RB.VERSION = "3.1 (test 4)"
 RB.now = 0            -- seconds of unpaused play time since the world was loaded
 RB.raining = false
 
@@ -46,11 +46,11 @@ end
 
 -- hit: particles of one hit on one target. active: particles on the screen. threads: strings of one hit. blood: how many
 -- marks a hit leaves. All of it is about new blood only: what lies there already is never touched by the setting.
--- onTile, onFace: small marks on one tile or one side of it; what comes on top melts into them. onFloor: pieces of pictures on one tile.
+-- onTile, onFace: small marks on one tile or one side of it; what comes on top melts into them.
 local QUALITY = {
-    { hit = 24, active = 140, threads = 8,  blood = 0.6,  onTile = 8,  onFace = 6,  onFloor = 22 },
-    { hit = 46, active = 300, threads = 15, blood = 1,    onTile = 12, onFace = 10, onFloor = 34 },
-    { hit = 70, active = 520, threads = 20, blood = 1.25, onTile = 16, onFace = 14, onFloor = 46 },
+    { hit = 24, active = 140, threads = 8,  blood = 0.6,  onTile = 8,  onFace = 6 },
+    { hit = 46, active = 300, threads = 15, blood = 1,    onTile = 12, onFace = 10 },
+    { hit = 70, active = 520, threads = 20, blood = 1.25, onTile = 16, onFace = 14 },
 }
 -- Marks and puddles on the whole map. Over that the oldest and smallest go, but only where nobody sees it.
 RB.MOST_MARKS, RB.MOST_POOLS = 5000, 700
@@ -333,7 +333,7 @@ end
 function RB.light(tile, playerIndex)
     local light = tile.light[playerIndex]
     if not light then
-        light = { at = -100, r = 0, g = 0, b = 0, seen = false, hidden = 0 }
+        light = { at = -100, r = 0, g = 0, b = 0, fr = 0, fg = 0, fb = 0, seen = false, hidden = 0 }
         tile.light[playerIndex] = light
     end
     if RB.now - light.at > LIGHT_REFRESH or light.at > RB.now then
@@ -345,6 +345,14 @@ function RB.light(tile, playerIndex)
         -- does the blood on it. What hides it (walls, roofs, furniture, bodies) is decided by depth.
         if info and square:isSeen(playerIndex) then
             light.r, light.g, light.b, light.seen = info:getR(), info:getG(), info:getB(), true
+            -- the floor is lit by the light of the corners of its tile
+            local r, g, b = 0, 0, 0
+            for corner = 0, 3 do
+                local c = square:getVertLight(corner, playerIndex)
+                if c < 0 then c = c + 4294967296 end
+                r, g, b = r + c % 256, g + floor(c / 256) % 256, b + floor(c / 65536) % 256
+            end
+            light.fr, light.fg, light.fb = r / 1020, g / 1020, b / 1020
             -- Walls the game hides so that the player can be seen: 1 = north, 2 = west, 3 = both.
             light.hidden = square:getPlayerCutawayFlag(playerIndex, getTimestampMs())
         else

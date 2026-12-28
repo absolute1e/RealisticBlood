@@ -111,6 +111,7 @@ local function lay(name, tile, x, y, along, dx, dy, height, born, shape)
     local size, half, across = Floor.size(name, along)
     local dir
     dir, dx, dy = Floor.direction(name, dx, dy)
+    if not height then x, y = Floor.toPixel(x, y) end
     if not shape then
         local n = Floor.shapes(name)
         shape = ZombRand(n)
@@ -132,6 +133,7 @@ function Drops.restore(name, m)
     m.look = def.first + m.shape
     m.size, m.along, m.across = Floor.size(name, m.along)
     m.dir, m.dx, m.dy = Floor.direction(name, m.dx, m.dy)
+    if not m.height then m.x, m.y = Floor.toPixel(m.x, m.y) end
     Store.add(m)
 end
 

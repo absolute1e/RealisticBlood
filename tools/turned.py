@@ -1,21 +1,32 @@
 # Draws the marks of the floor as they look on the map: turned, in the perspective of the game, at its scale (a tile is 128 x 64).
 # The game can keep such pictures in its own picture of the floor, but it cannot turn them. Reads the sheets of the mod.
+# The pictures are in colour: where the game draws the floor it replaces the colour a picture is drawn with by the light of the tile
+# (FloorShaper, Color.blendBGR), so the red has to be in the picture itself. The colours are written into the Lua file too, and blood that is
+# still drawn the usual way takes them from there: both always look the same.
 # Usage: turned.py FOLDER_WITH_SHEETS OUT_FOLDER LUA_FILE
 import numpy as np, sys, os, math
 from PIL import Image
 SRC,OUT,LUA=sys.argv[1:4]
 # kind: sheet, cell size, cells in a row, shapes, frames (their cells), sizes (half length, half width in tiles), directions
-FR=[0,3,6,9,12,15]
-def marks(name,cw,ch,row,shapes,sizes,dirs,count=8): return dict(sheet=name,cw=cw,ch=ch,row=row,shapes=shapes,cells=[lambda s,f=f:f*count+s for f in FR],sizes=sizes,dirs=dirs)
+# two grounds: "hard" for boards, tiles, concrete, "soft" for grass, earth, sand, carpet
+COLOURS={
+ 'hard':dict(wet=(.37,.016,.016),dry=(.19,.075,.052),drysmall=(.24,.09,.062)),
+ 'soft':dict(wet=(.27,.017,.014),dry=(.145,.06,.041),drysmall=(.145,.06,.041)),
+ 'all':dict(shine=(.62,.42,.42),meat=(.5,.1,.09),meatdry=(.28,.1,.07)),
+}
+# frames: wet after 0, 3, 6, 9, 12 of 15 steps, then what is dry: one picture, or for marks that vanish the same five steps again
+def marks(name,cw,ch,row,shapes,sizes,dirs,count=8,small=False):
+    fr=[(f,'wet') for f in(0,3,6,9,12)]+([(f,'drysmall') for f in(0,3,6,9,12)] if small else [(15,'dry')])
+    return dict(sheet=name,cw=cw,ch=ch,row=row,shapes=shapes,cells=[lambda s,f=f:f*count+s for f,_ in fr],cols=[c for _,c in fr],sizes=sizes,dirs=dirs,grounds=('hard','soft'))
 KINDS={
  'burst':marks('burst',192,96,10,range(8),[(.68,.33)],12), 'spray':marks('spray',192,96,10,range(8),[(.78,.38)],12),
- 'speck':marks('speck',128,128,8,range(8),[(.31,.21)],8), 'splash':marks('wall',128,128,8,range(8),[(.31,.26)],4),
- 'drop':marks('spot',64,64,16,range(0,8),[(.10,.09),(.15,.135)],4,16), 'streak':marks('spot',64,64,16,range(8,16),[(.15,.10),(.215,.14)],12,16),
- 'seam':marks('spot',64,64,16,range(8,12),[(.135,.045)],4,16), 'flesh':dict(sheet='flesh',cw=32,ch=32,row=4,shapes=range(3),cells=[lambda s:s]*2,sizes=[(.1,.09)],dirs=1),
+ 'speck':marks('speck',128,128,8,range(8),[(.31,.21)],8,8,True), 'splash':marks('wall',128,128,8,range(8),[(.31,.26)],4),
+ 'drop':marks('spot',64,64,16,range(0,8),[(.10,.09),(.15,.135)],4,16,True), 'streak':marks('spot',64,64,16,range(8,16),[(.15,.10),(.215,.14)],12,16,True),
+ 'seam':marks('spot',64,64,16,range(8,12),[(.135,.045)],4,16), 'flesh':dict(sheet='flesh',cw=32,ch=32,row=4,shapes=range(3),cells=[lambda s:s]*2,cols=['meat','meatdry'],sizes=[(.1,.09)],dirs=1,grounds=('all',)),
 }
 W2,H2=.58,.3635
 for look,n,sheets in(('pool',12,4),('rag',9,3),('soft',7,3)):
-    KINDS[look]=dict(sheet=None,cw=128,ch=80,row=8,shapes=range(n),cells=[lambda s,f=f:(s%3)*30+f for f in(14,17,20,23,26,28,29)],sizes=[(W2*.72,H2*.72),(W2*.95,H2*.95)],dirs=8,look=look)
+    KINDS[look]=dict(sheet=None,cw=128,ch=80,row=8,shapes=range(n),cells=[lambda s,f=f:(s%3)*30+f for f in(14,17,20,23,26,28,29)],cols=['wet']*5+['dry','shine'],sizes=[(W2*.72,H2*.72),(W2*.95,H2*.95)],dirs=8,look=look,grounds=(('hard',) if look=='pool' else ('soft',)))
 cache={}
 def cell(k,s,c):
     n=KINDS[k]['sheet'] or '%s_%d'%(KINDS[k]['look'],s//3)
@@ -38,34 +49,41 @@ def turn(img,al,ac,ang):
     s=(pre[iy,ix]*(1-fx)+pre[iy,ix+1]*fx)*(1-fy)+(pre[iy+1,ix]*(1-fx)+pre[iy+1,ix+1]*fx)*fy; s*=ok[...,None]
     H,W=(y1-y0),(x1-x0); s=s.reshape(H,SS,W,SS,4).mean((1,3)); al_=s[...,3:]; rgb=np.where(al_>1,s[...,:3]*255/np.maximum(al_,1),0); return np.dstack([rgb,al_]),x0,y0
 items=[]
+turnedcells={}
 for k,d in KINDS.items():
+  for g in d['grounds']:
     for si,(al,ac) in enumerate(d['sizes']):
         for s in d['shapes']:
             for a in range(d['dirs']):
-                ang=a*2*math.pi/d['dirs']; fr=[turn(cell(k,s,c(s)),al,ac,ang) for c in d['cells']]
+                ang=a*2*math.pi/d['dirs']; fr=[]
+                for c in d['cells']:
+                    key=(k,si,s,a,c(s))
+                    if key not in turnedcells: turnedcells[key]=turn(cell(k,s,c(s)),al,ac,ang)
+                    fr.append(turnedcells[key])
+                tint=[np.array((COLOURS[g] if c in COLOURS[g] else COLOURS['all'])[c]) for c in d['cols']]
                 # cut the empty border, the same for all frames
                 m=np.max([f[0][...,3] for f in fr],0)>2; ys=np.where(m.any(1))[0]; xs=np.where(m.any(0))[0]
                 if not len(ys): ys=xs=np.array([0,1])
                 y0,y1,x0,x1=ys[0],ys[-1]+1,xs[0],xs[-1]+1
-                items.append((k,si,s-d['shapes'][0],a,[f[0][y0:y1,x0:x1] for f in fr],int(fr[0][1]+x0),int(fr[0][2]+y0)))
+                items.append((k,si,s-d['shapes'][0],a,[np.dstack([f[0][y0:y1,x0:x1,:3]*t,f[0][y0:y1,x0:x1,3:]]) for f,t in zip(fr,tint)],int(fr[0][1]+x0),int(fr[0][2]+y0)))
 SZ=2048; sheets=[]; order=sorted(range(len(items)),key=lambda i:-items[i][4][0].shape[0]); cur=None; place={}
 for i in order:
     fr=items[i][4]; h,w=fr[0].shape[:2]; tw=(w+1)*len(fr)
     if cur is None or cur['x']+tw>SZ:
         if cur is not None: cur['y']+=cur['h']+1; cur['x']=0; cur['h']=h
         if cur is None or cur['y']+h>SZ: cur=dict(img=np.zeros((SZ,SZ,4),np.uint8),x=0,y=0,h=h); sheets.append(cur)
-    for j,f in enumerate(fr): cur['img'][cur['y']:cur['y']+h,cur['x']+j*(w+1):cur['x']+j*(w+1)+w]=np.round(f)
+    for j,f in enumerate(fr): al_=np.round(f[...,3:]/3)*3; cur['img'][cur['y']:cur['y']+h,cur['x']+j*(w+1):cur['x']+j*(w+1)+w]=np.round(np.dstack([f[...,:3]*al_/255,al_]))
     place[i]=(len(sheets)-1,cur['x'],cur['y'],w,h); cur['x']+=tw; cur['h']=max(cur['h'],h)
 os.makedirs(OUT,exist_ok=True)
 for n,s in enumerate(sheets):
     # The floor of the game is drawn with colours that are multiplied by their alpha already. It does that itself for its own
     # tiles when it loads them, but not for the pictures of a mod, so it is done here.
-    img=s['img']; a=np.round(img[...,3]/5.)*5; grey=np.round(img[...,0].astype(float)*a/255/4)*4
-    out=np.dstack([np.clip(grey,0,255)]*3+[a]).astype(np.uint8)
+    out=s['img']
     p=os.path.join(OUT,'RB_floor_%d.png'%n); Image.fromarray(out).save(p,optimize=True); print(p,os.path.getsize(p)//1024,'KB')
-lines=['-- Made by tools/turned.py: where each turned picture is. Sheet, x, y, width, height of its first frame (the others stand to the','-- right of it, one pixel apart), and its place from the middle of the mark in pixels.','require "RealisticBlood/RB_Core"','','RealisticBlood.TURNED = {']
+lines=['-- Made by tools/turned.py: where each turned picture is. Sheet, x, y, width, height of its first frame (the others stand to the','-- right of it, one pixel apart), and its place from the middle of the mark in pixels.','require "RealisticBlood/RB_Core"','',
+  '-- The colours of blood on both kinds of ground, and of the bits of flesh.','RealisticBlood.COLOURS = {']+['    %s = { %s },'%(g,', '.join('%s = { %g, %g, %g }'%((n,)+c) for n,c in v.items())) for g,v in COLOURS.items()]+['}','','RealisticBlood.TURNED = {']
 for k,d in KINDS.items():
-    lines.append('    %s = { shapes = %d, dirs = %d, frames = %d, sizes = { %s }, at = {'%(k,len(list(d['shapes'])),d['dirs'],len(d['cells']),', '.join('{ %.4f, %.4f }'%s for s in d['sizes'])))
+    lines.append('    %s = { grounds = '%k+str(len(d['grounds']))+', shapes = %d, dirs = %d, frames = %d, sizes = { %s }, at = {'%(len(list(d['shapes'])),d['dirs'],len(d['cells']),', '.join('{ %.4f, %.4f }'%s for s in d['sizes'])))
     row=[]
     for i,it in enumerate(items):
         if it[0]==k: row.append('%d,%d,%d,%d,%d,%d,%d'%(place[i]+(it[5],it[6])))

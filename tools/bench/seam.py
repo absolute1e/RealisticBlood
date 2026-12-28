@@ -1,5 +1,5 @@
 import numpy as np; from PIL import Image
-S={n:np.asarray(Image.open('../../42/media/textures/RB/RB_floor_%d.png'%n)) for n in range(4)}
+S={n:np.asarray(Image.open('../../42/media/textures/RB/RB_floor_%d.png'%n)) for n in range(6)}
 for f in('seam1','seam2'):
     G={}
     for l in open('shots/%s.txt'%f):

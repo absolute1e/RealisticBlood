@@ -8,7 +8,8 @@ ok("chunk came back, blood is there again",hanging()>=n0 and R.Floor.count==hang
 -- a new floor is built under a puddle
 local p=ALL("p")[1] local cell=p.hung[1].at.cell cell.square.fo=nil local before=hanging() fr(3000) ok("new floor gets the blood of its marks",#(cell.square.fo and cell.square.fo.at or {})>0,before,hanging())
 -- quality there and back
-local m0,h0=R.Store.count(false),hanging() for _,q in ipairs({1,3,2}) do Opts.quality.value=q fr(120) end ok("quality there and back: old blood stays",R.Store.count(false)==m0 and hanging()>=h0,m0,R.Store.count(false),h0,hanging())
+local function seen() local n=0 R.Store.each(false,function(m) if m.hung then for _,p in ipairs(m.hung) do if p.layer==1 then n=n+1 end end end end) return n end
+local m0,h0=R.Store.count(false),seen() for _,q in ipairs({1,3,1,2}) do Opts.quality.value=q fr(120) end ok("quality there and back: old blood stays",R.Store.count(false)==m0 and seen()==h0,m0,R.Store.count(false),h0,seen())
 -- guard: not in the first ten seconds, only below 50 for two seconds, back above 60
 seed(1) clear() FPS=20 for i=1,500 do fire("OnTick") end local a=R.load FPS=55 for i=1,300 do fire("OnTick") end local b=R.load FPS=45 for i=1,60 do fire("OnTick") end local c=R.load for i=1,240 do fire("OnTick") end local d=R.load FPS=55 for i=1,200 do fire("OnTick") end local e=R.load FPS=75 for i=1,200 do fire("OnTick") end ok("guard",a==1 and b==1 and c==1 and d<1 and e==d and R.load==1,a,b,c,d,e,R.load)
 -- the limit removes only what is off the screen

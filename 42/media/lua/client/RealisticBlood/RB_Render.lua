@@ -10,10 +10,7 @@ RB.Render = Render
 local floor, abs, sqrt, min, max, atan2, cos, sin, exp =
     math.floor, math.abs, math.sqrt, math.min, math.max, math.atan2, math.cos, math.sin, math.exp
 
--- Tints. The pictures are grey: dark where blood is thick, light at thin edges.
-local FRESH = { 0.37, 0.016, 0.016 }
-local DRIED = { 0.19, 0.075, 0.052 }
-local DRIED_SMALL = { 0.24, 0.09, 0.062 }
+-- Tints of what is in the air. The pictures are grey: dark where blood is thick, light at thin edges. Marks: see RB.colours.
 local AIR = { 0.32, 0.016, 0.016 }
 local MIST = { 0.42, 0.05, 0.048 }
 
@@ -131,7 +128,7 @@ local function put(layer, sheet, cell, pieces, r, g, b, a, player)
             end
             e.t, e.p, e.light = texture, p, light
             e.r0, e.g0, e.b0, e.a = r, g, b, a
-            e.r, e.g, e.b = r * light.r, g * light.g, b * light.b
+            if layer >= FLOOR then e.r, e.g, e.b = r * light.fr, g * light.fg, b * light.fb else e.r, e.g, e.b = r * light.r, g * light.g, b * light.b end
             e.u1, e.v1, e.u2, e.v2 = u + p.u1 * du, v + p.v1 * dv, u + p.u2 * du, v + p.v2 * dv
             e.u3, e.v3, e.u4, e.v4 = u + p.u3 * du, v + p.v3 * dv, u + p.u4 * du, v + p.v4 * dv
         end
@@ -239,20 +236,23 @@ local function putFloor(m, pi)
     if target ~= live then planNext(m, stage) end
     if m.kind == "flesh" then
         local k = stage.dry * (stage.fresh and stage.fresh / LAST or 1)
-        put(FLOOR_SMALL, sheets.flesh, m.look, pieces, 0.5 - 0.22 * k, 0.1, 0.09 - 0.02 * k, 1 - wash, pi)
+        local meat, dried = RB.COLOURS.all.meat, RB.COLOURS.all.meatdry
+        put(FLOOR_SMALL, sheets.flesh, m.look, pieces, meat[1] + (dried[1] - meat[1]) * k, meat[2] + (dried[2] - meat[2]) * k,
+            meat[3] + (dried[3] - meat[3]) * k, 1 - wash, pi)
         return
     end
+    local colours = RB.colours(mat)
     local sheet, look = sheets[m.kind], m.look
     local layer = m.over and OVER or m.small and FLOOR_SMALL or FLOOR
     if stage.dry > 0 then
-        if m.small then putFrame(layer, sheet, look, stage.eaten, LAST, pieces, mat.dry or DRIED_SMALL, alpha * stage.dry * 0.92, pi, true)
+        if m.small then putFrame(layer, sheet, look, stage.eaten, LAST, pieces, colours.drysmall, alpha * stage.dry * 0.92, pi, true)
         elseif not stage.fresh or stage.fresh > 0.6 then
-            local tint = mat.dry or DRIED
+            local tint = colours.dry
             put(layer, sheet, look + LAST * sheet.count, pieces, tint[1], tint[2], tint[3], alpha * stage.dry, pi)
         end
     end
     -- the last frames are all but empty
-    if stage.fresh and (stage.fresh < 13 or stage.dry == 0) then putFrame(layer, sheet, look, stage.fresh, LAST, pieces, mat.fresh or FRESH, alpha, pi, m.kind ~= "wall" and stage.dry > 0) end
+    if stage.fresh and (stage.fresh < 13 or stage.dry == 0) then putFrame(layer, sheet, look, stage.fresh, LAST, pieces, colours.wet, alpha, pi, m.kind ~= "wall" and stage.dry > 0) end
 end
 
 ---------------------------------------------------------------- walls and sides of things
@@ -272,13 +272,14 @@ local function putFace(m, pi)
     if wash >= 1 then return Store.remove(m) end
     if target ~= live then planNext(m, stage) end
     local alpha = (1 - wash) * m.alpha * 0.96
+    local colours = RB.COLOURS.hard
     local sheet, look = sheets[m.kind], m.look
     local layer = m.small and FACE_SMALL or FACE
     if stage.dry > 0 then
-        if m.small then putFrame(layer, sheet, look, stage.eaten, LAST, pieces, DRIED_SMALL, alpha * stage.dry * 0.92, pi, true)
-        else put(layer, sheet, look + LAST * sheet.count, pieces, DRIED[1], DRIED[2], DRIED[3], alpha * stage.dry, pi) end
+        if m.small then putFrame(layer, sheet, look, stage.eaten, LAST, pieces, colours.drysmall, alpha * stage.dry * 0.92, pi, true)
+        else put(layer, sheet, look + LAST * sheet.count, pieces, colours.dry[1], colours.dry[2], colours.dry[3], alpha * stage.dry, pi) end
     end
-    if stage.fresh then putFrame(layer, sheet, look, stage.fresh, LAST, pieces, FRESH, alpha, pi, m.small and stage.dry > 0) end
+    if stage.fresh then putFrame(layer, sheet, look, stage.fresh, LAST, pieces, colours.wet, alpha, pi, m.small and stage.dry > 0) end
 end
 
 local function putMark(m, pi)
@@ -303,12 +304,13 @@ local function putPool(p, pi)
         if RB.raining and p.tile.outside then again(4) end
         if stage.wet > 0 then again(p.dry * RB.drySpeed() / 40) end
     end
+    local colours = RB.colours(p.mat)
     if stage.dry > 0.1 then
-        local tint = p.mat.dry or DRIED
+        local tint = colours.dry
         put(POOL_DRY, sheet, first + Pools.DRY, pieces, tint[1], tint[2], tint[3], alpha * stage.dry, pi)
     end
     if stage.wet <= 0 then return end
-    local tint = p.mat.fresh or FRESH
+    local tint = colours.wet
     local r, g, b = tint[1], tint[2], tint[3]
     local frame = floor(stage.frame)
     local part = stage.frame - frame
@@ -324,13 +326,14 @@ local function putPool(p, pi)
             a = a * (1 - part)
         end
         if frame < Pools.DRY then put(POOL_WET, sheet, first + frame, pieces, r, g, b, a, pi) end
-        if p.touching and stage.frame < 22 then
+        if p.touching and stage.frame < 22 and not Floor.takes(p) then
             put(POOL_TOP, sheet, first + max(16, frame + 1), pieces, r * 0.9, g, b, alpha, pi)
         end
     end
     local gloss = stage.gloss * p.mat.gloss
     if gloss > 0.02 and p.kind == "pool" and stage.frame > 9 then
-        put(POOL_TOP, sheet, first + Pools.GLOSS, pieces, 0.62, 0.42, 0.42, 0.16 * gloss * min(1, (stage.frame - 9) / 5) * alpha, pi)
+        local shine = RB.COLOURS.all.shine
+        put(POOL_TOP, sheet, first + Pools.GLOSS, pieces, shine[1], shine[2], shine[3], 0.16 * gloss * min(1, (stage.frame - 9) / 5) * alpha, pi)
     end
 end
 
@@ -374,7 +377,7 @@ local function relight(c, set, pi)
         for k = 1, list.n do
             local e = list[k]
             local light = e.light
-            e.r, e.g, e.b = e.r0 * light.r, e.g0 * light.g, e.b0 * light.b
+            if i >= FLOOR then e.r, e.g, e.b = e.r0 * light.fr, e.g0 * light.fg, e.b0 * light.fb else e.r, e.g, e.b = e.r0 * light.r, e.g0 * light.g, e.b0 * light.b end
         end
     end
 end
