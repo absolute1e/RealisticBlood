@@ -451,8 +451,8 @@ function Faces.drop(h, size, volume, angle)
     local s, c = math.sin(spot.angle), math.cos(spot.angle)
     -- from the lower end of the drop
     local du = angle and c * spot.along * 0.7 * (s < 0 and 1 or -1) * min(1, abs(s) * 1.5) or 0
-    local dz = -(angle and spot.along * 0.7 * abs(s) + spot.across * 0.2 or spot.across * 0.55) / Shapes.METRES
-    later(h, RB.rnd(0.018, 0.045), RB.rnd(0.3, 3.5), function(try) return du + (try > 2 and RB.bell() * 0.05 or 0), dz end, nil, way < (angle and 0.08 or 0.03), spot)
+    local dz = -(angle and spot.along * 0.62 * abs(s) + spot.across * 0.08 or spot.across * 0.5) / Shapes.METRES
+    later(h, RB.rnd(0.018, 0.045), RB.rnd(0.3, 3.5), function(try) return du + (try > 2 and RB.bell() * 0.03 or 0), dz end, nil, way < (angle and 0.08 or 0.03), spot)
     -- it may have stepped aside
     if waiting[#waiting] and waiting[#waiting].own == spot then waiting[#waiting].h.x, waiting[#waiting].h.y = spot.x, spot.y end
 end

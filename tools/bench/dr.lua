@@ -9,7 +9,7 @@ local function box(m) if m.kind=="wall" then return m.along*64,m.across*192/LEVE
 local function sx(m) return (m.x-m.y)*64 end local function sy(m) return (m.x+m.y)*32-m.z*192 end
 -- runs without anything above, and by how much a run is stronger than what it hangs on
 local function look() local l=faces() local lone,n,more,drops=0,0,0,0 for _,m in ipairs(l) do if (m.kind=="run" or m.kind=="trail") and m.len>.01 and strength(m)>.03 then n=n+1 local best=0
-  for _,s in ipairs(l) do if (s.kind=="spot" or s.kind=="wall") and math.abs(s.x-m.x)+math.abs(s.y-m.y)<1.2 then local w,h=box(s) if math.abs(sx(s)-sx(m))<w+7 and math.abs(sy(s)-sy(m))<h+7 then best=math.max(best,strength(s)) end end end
+  for _,s in ipairs(l) do if (s.kind=="spot" or s.kind=="wall") and math.abs(s.x-m.x)+math.abs(s.y-m.y)<1.2 then local w,h=box(s) if math.abs(sx(s)-sx(m))<w+2 and math.abs(sy(s)-sy(m))<h+2 then best=math.max(best,strength(s)) end end end
   -- the part on the lower floor hangs on the upper one
   for _,s in ipairs(l) do if s~=m and s.kind=="trail" and math.abs(s.x-m.x)+math.abs(s.y-m.y)<.01 and math.abs(s.bottom-m.z)<.01 then best=1 end end
   if best<.03 then lone=lone+1 end more=math.max(more,strength(m)-best) end if m.kind=="spot" and strength(m)>.03 then drops=drops+1 end end return lone,n,more,drops end
