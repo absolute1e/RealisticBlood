@@ -39,8 +39,9 @@ function Store.changed(c)
     c.version = c.version + 1
 end
 
-local function countOnTile(m, by)
+function Store.countOnTile(m, by)
     local tile = m.tile
+    if m.kept then return end
     if not m.small and not m.axis then return end
     local field = m.axis == 1 and "east" or m.axis == 2 and "south" or "marks"
     tile[field] = tile[field] + by
@@ -54,9 +55,11 @@ function Store.remove(m)
     if m.onGrass then m.chunk.onGrass = m.chunk.onGrass - 1 end
     local list = m.isPool and pools or marks
     list.n = list.n - 1
-    if not m.isPool then countOnTile(m, -1) end
+    if not m.isPool then Store.countOnTile(m, -1) end
     m.chunk.dead = m.chunk.dead + 1
     Store.changed(m.chunk)
+    -- no run without the drop or the splash it came out of
+    for i = 1, m.runs and #m.runs or 0 do Store.remove(m.runs[i]) end
 end
 
 -- Makes room for some new marks: the oldest go, small ones before large ones, and only where they are not on the screen.
@@ -110,7 +113,7 @@ function Store.add(m, still)
     list.n = list.n + 1
     if not still then live[#live + 1] = m end
     if m.isPool then Store.madePools = Store.madePools + 1 else Store.made = Store.made + 1 end
-    if not m.isPool then countOnTile(m, 1) end
+    if not m.isPool then Store.countOnTile(m, 1) end
     local limit = m.isPool and RB.MOST_POOLS or RB.MOST_MARKS
     if list.n > limit and list.n % 20 == 0 then trim(list, limit) end
     return m

@@ -198,7 +198,7 @@ function Drops.melt(tile, axis, x, y, z, size)
     if not m then return false end
     if RB.isDry(m) then
         -- fresh blood does not make old blood fresh again: it takes its place
-        Store.remove(m)
+        if not m.kept then Store.remove(m) end
         return false
     end
     return true

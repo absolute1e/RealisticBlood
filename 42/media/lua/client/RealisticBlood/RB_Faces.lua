@@ -253,7 +253,21 @@ end
 
 ---------------------------------------------------------------- new runs
 
-local function startRun(m, volume, delay)
+-- A run and what it came out of, a drop or a splash, live equally long: the drop does not vanish as others of its size do, and what takes one away takes both.
+local function belongsTo(m, source)
+    if not source or source.gone then return end
+    m.source = source
+    source.runs = source.runs or {}
+    source.runs[#source.runs + 1] = m
+    if source.small and not source.kept then
+        -- it does not count as one of the many small marks any more, or new drops would find less room
+        if source.chunk then Store.countOnTile(source, -1) end
+        source.kept = true
+    end
+end
+
+local function startRun(m, volume, delay, source)
+    belongsTo(m, source)
     m.volume, m.len, m.run, m.wait0, m.wait1, m.seed, m.appear, m.way = volume, 0, true, delay, delay, RB.rnd(0, 100), 0.01, 0
     m.final = m.final or m.bottom
     running = running + 1
@@ -269,7 +283,7 @@ end
 -- come to the foot of the wall. If there is no free lane for that near by it gets a short one, and if there is none for that either, nothing.
 -- Looks at some places in a frame and goes on in the next one: from is the number of the first. Returns the number to go on with, nil if it is done.
 local TRIES, IN_A_FRAME = 26, 6
-local function addRun(h, volume, delay, place, born, long, own, from)
+local function addRun(h, volume, delay, place, born, long, own, from, source)
     if running >= MOST_RUNNING then return end
     if from > 7 then long = false end
     gather(h.x, h.y, h.bottom - 1, h.z + 1, "spot")
@@ -313,7 +327,7 @@ local function addRun(h, volume, delay, place, born, long, own, from)
                 if look and not comb(sx, top, length) and (long and try == 7 or not overDrop(sx, top, length, own)) then
                     m.look, m.own = look, own
                     if long and m.final < m.bottom - 0.01 then m.across = ON end
-                    startRun(m, volume, delay)
+                    startRun(m, volume, delay, source)
                     return
                 end
             end
@@ -325,22 +339,23 @@ end
 -- A run looks for its lane when all drops of its shot are on the wall, so that it can go around them; one in a frame at most.
 local SETTLED = 0.6      -- seconds
 local waiting = {}
-local function later(h, volume, delay, place, born, long, own)
+-- source: the splash or the drop it comes out of. own: the same if it is a drop.
+local function later(h, volume, delay, place, born, long, own, source)
     if #waiting >= 40 then return end
     -- it counts as blood on this side of the tile from now on: Drops.melt looks at that
     local side = h.axis == 1 and "east" or "south"
     if own then h.tile[side] = h.tile[side] + 1 end
     local at = {}
     for k, v in pairs(h) do at[k] = v end
-    waiting[#waiting + 1] = { at = max(RB.now, born or 0) + SETTLED, h = at, volume = volume, delay = max(0, delay - SETTLED), place = place, born = born, long = long, own = own }
+    waiting[#waiting + 1] = { at = max(RB.now, born or 0) + SETTLED, h = at, volume = volume, delay = max(0, delay - SETTLED), place = place, born = born, long = long, own = own, source = own or source }
 end
 
 local function beginRuns()
     for i = 1, #waiting do
         local w = waiting[i]
         if RB.now >= w.at then
-            local gone = w.own and w.own.gone
-            w.from = not gone and addRun(w.h, w.volume, w.delay, w.place, w.born, w.long, w.own, w.from or 1) or nil
+            local gone = w.source and (w.source.gone or w.source.leaving)
+            w.from = not gone and addRun(w.h, w.volume, w.delay, w.place, w.born, w.long, w.own, w.from or 1, w.source) or nil
             if w.from then return end
             table.remove(waiting, i)
             local side = w.h.axis == 1 and "east" or "south"
@@ -351,7 +366,7 @@ local function beginRuns()
 end
 
 -- The runs of a splash of this width: the more blood, the more of them, and most are short. A small one may have none.
-local function runsBelow(h, size, born)
+local function runsBelow(h, size, born, splash)
     local much = max(0, min(1, (size - 0.36) / 0.34))
     local short = min(4, floor(0.45 + 3.2 * much + RB.rnd(0, 1)))
     local long = (RB.chance(0.1 + 0.5 * much) and 1 or 0) + (much > 0.4 and RB.chance(0.3 * much) and 1 or 0)
@@ -359,11 +374,34 @@ local function runsBelow(h, size, born)
     local function place(try)
         return RB.rnd(-0.72, 0.72) * half * min(1.1, 0.75 + try * 0.02), -RB.rnd(0, size * 0.06)
     end
-    for i = 1, long + short do later(h, RB.rnd(0.03, 0.1) * min(1.4, size * 2.5), RB.rnd(0.6, 5), place, born, i <= long) end
+    for i = 1, long + short do later(h, RB.rnd(0.03, 0.1) * min(1.4, size * 2.5), RB.rnd(0.6, 5), place, born, i <= long, nil, splash) end
 end
 
--- A mark from a save. Runs of older versions that were still on their way go on as new ones.
-function Faces.restore(m)
+-- For a run from a save of a version that did not write down what it came out of: the drop or splash right above its beginning. If that has vanished there, as drops did, it
+-- gets a dry drop again.
+local function findSource(m)
+    local x, y = across(m), height(m, m.z)
+    local best, least = nil, 1
+    for _, kind in ipairs({ "spot", "wall" }) do
+        gather(m.x, m.y, m.z - 1, m.z + 1, kind)
+        for i = 1, nears do
+            local s = near[i]
+            local wide, high = s.along * 64, s.across * 192 / Shapes.METRES
+            if kind == "spot" then wide, high = spotBox(s) end
+            local dx, dy = abs(across(s) - x) / (wide + 2), abs(height(s, s.z) - y) / (high + 3)
+            if max(dx, dy) < least then best, least = s, max(dx, dy) end
+        end
+        if best then return best end
+    end
+    local s = { kind = "spot", look = Shapes.STREAKS[floor(m.seed) % #Shapes.STREAKS + 1], tile = m.tile, axis = m.axis, x = m.x, y = m.y, z = m.z + 0.05, bottom = m.bottom, top = m.top, from = m.from, to = m.to,
+        wall = m.wall, rough = m.rough, along = 0.14, across = 0.11, small = true, angle = -PI / 2, flip = 1, alpha = m.alpha, born = m.born - 5 }
+    RB.setTimes(s, true)
+    s.wash, s.appear = m.wash, 0.05
+    return Store.add(s)
+end
+
+-- A mark from a save. Runs of older versions that were still on their way go on as new ones. source: for a run, what it came out of, if the save knows it.
+function Faces.restore(m, source)
     if m.kind == "trail" then m.look = m.look % LOOKS end
     if m.run then
         if m.kind == "run" and m.across > 0 then m.kind, m.across = "trail", GOAL end
@@ -375,6 +413,18 @@ function Faces.restore(m)
         -- how far it is on its way, from its length: see lengthAt
         local part = min(1, m.len / max(0.01, m.z - m.bottom))
         m.way, m.wait1 = isShort(m) and 1 - sqrt(1 - part) or (1.75 - sqrt(max(0, 3.0625 - 3 * part))) / 1.5, 1
+    end
+    if m.kind == "trail" or m.kind == "run" then
+        if not source then
+            -- the part on the floor below belongs to the same as the one above it
+            gather(m.x, m.y, m.z - 0.5, m.z + 1.5, "trail")
+            for i = 1, nears do
+                if abs(near[i].x - m.x) + abs(near[i].y - m.y) < 0.002 and abs(near[i].bottom - m.z) < 0.002 then source = near[i].source end
+            end
+        end
+        source = source or findSource(m)
+        belongsTo(m, source)
+        if source.kind == "spot" then m.own = source end
     end
     if m.kind == "trail" or m.kind == "run" or m.kind == "spot" then
         gather(m.x, m.y, m.z - 1, m.z + 1, m.kind == "spot" and "trail" or "spot")
@@ -403,6 +453,45 @@ function Faces.drop(h, size, volume, angle)
     local du = angle and c * spot.along * 0.7 * (s < 0 and 1 or -1) * min(1, abs(s) * 1.5) or 0
     local dz = -(angle and spot.along * 0.7 * abs(s) + spot.across * 0.2 or spot.across * 0.55) / Shapes.METRES
     later(h, RB.rnd(0.018, 0.045), RB.rnd(0.3, 3.5), function(try) return du + (try > 2 and RB.bell() * 0.05 or 0), dz end, nil, way < (angle and 0.08 or 0.03), spot)
+    -- it may have stepped aside
+    if waiting[#waiting] and waiting[#waiting].own == spot then waiting[#waiting].h.x, waiting[#waiting].h.y = spot.x, spot.y end
+end
+
+-- A splash that has to go, with its runs: they grow pale together.
+local LEAVES = 4         -- seconds
+local leaving = {}
+local function sendAway(splash)
+    if not splash.runs then return Store.remove(splash) end
+    local group = { splash }
+    for i = 1, #splash.runs do group[i + 1] = splash.runs[i] end
+    local listed = {}
+    local live = Store.live()
+    for i = 1, #live do listed[live[i]] = true end
+    for i = 1, #group do
+        local m = group[i]
+        if not m.gone then
+            -- drawn anew in each frame from now on
+            m.leaving, m.isLive = RB.washed(m, m.tile), true
+            if not listed[m] then Store.wake(m) end
+            Store.changed(m.chunk)
+        end
+    end
+    leaving[#leaving + 1] = { at = RB.now, group = group }
+end
+
+local function growPale()
+    for i = #leaving, 1, -1 do
+        local part = min(1, (RB.now - leaving[i].at) / LEAVES)
+        local group = leaving[i].group
+        for k = 1, #group do
+            local m = group[k]
+            if not m.gone then m.wash = m.wash + max(0, m.leaving + (1 - m.leaving) * part - RB.washed(m, m.tile)) end
+        end
+        if part >= 1 then
+            Store.remove(group[1])
+            table.remove(leaving, i)
+        end
+    end
 end
 
 -- Large marks on one face are limited too: the oldest gives way.
@@ -412,19 +501,19 @@ local function makePlace(h)
     local n, old = 0, nil
     for i = 1, #c.marks do
         local m = c.marks[i]
-        if m.tile == h.tile and m.axis == h.axis and m.kind == "wall" and not m.gone then
+        if m.tile == h.tile and m.axis == h.axis and m.kind == "wall" and not m.gone and not m.leaving then
             n = n + 1
             old = old or m
         end
     end
-    if n >= 10 then Store.remove(old) end
+    if n >= 10 then sendAway(old) end
 end
 
 -- The mark of a whole splash: dark middle, pale halo, blots and dots. size: width in tiles.
 function Faces.splash(h, size, born)
     makePlace(h)
-    Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.85, 1.1), false, 0, 0, nil, born))
-    runsBelow(h, size, born)
+    local splash = Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.85, 1.1), false, 0, 0, nil, born))
+    runsBelow(h, size, born, splash)
 end
 
 -- A scatter of fine dots.
@@ -436,10 +525,10 @@ end
 -- Blood from a wound right in front of the wall: dark blots, and with `low` dots further down as well.
 function Faces.close(h, size, low, born)
     makePlace(h)
-    Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.8, 1), false, 0, 0, nil, born))
+    local splash = Store.add(newMark(h, "wall", Shapes.pick(Shapes.sheets.wall), size / 2, size / 2 * RB.rnd(0.8, 1), false, 0, 0, nil, born))
     Store.add(newMark(h, "spot", Shapes.pick(Shapes.sheets.spot, Shapes.DROPS), RB.rnd(0.12, 0.19), RB.rnd(0.10, 0.16), false,
         RB.bell() * size * 0.4, RB.bell() * size * 0.12, nil, born + RB.rnd(0, 0.04)))
-    runsBelow(h, size, born)
+    runsBelow(h, size, born, splash)
     if not low then return end
     local down = h.z - h.bottom
     for i = 1, 2 do Faces.speck(h, size * RB.rnd(1.1, 1.4), RB.bell() * 0.12, -down * 0.38 * i, -PI / 2 + RB.bell() * 0.5, born + RB.rnd(0.01, 0.05) * i) end
@@ -532,7 +621,7 @@ local function finish(m)
             RB.setTimes(n, false)
             n.final = m.final ~= m.bottom and m.final or nil
             n.across = n.final and n.final < bottom - 0.01 and ON or GOAL
-            startRun(n, m.volume, 0)
+            startRun(n, m.volume, 0, m.source)
             n.seed = m.seed
             return
         end
@@ -577,6 +666,7 @@ end
 
 function Faces.update(dt)
     if #waiting > 0 and not RB.isLate() then beginRuns() end
+    if #leaving > 0 then growPale() end
     running = 0
     local live = Store.live()
     for i = 1, #live do
@@ -588,4 +678,4 @@ function Faces.update(dt)
     end
 end
 
-function Faces.reset() running, waiting = 0, {} end
+function Faces.reset() running, waiting, leaving = 0, {}, {} end

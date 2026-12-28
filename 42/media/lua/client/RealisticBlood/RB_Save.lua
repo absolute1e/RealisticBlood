@@ -56,9 +56,12 @@ local function putFloor(m)
         short(RB.washed(m, m.tile)), bit(m.over))
 end
 
+-- A run has no angle. There its place says which mark of this save it came out of, counted from 1; 0 in saves of older versions.
+local function isRun(m) return m.kind == "run" or m.kind == "trail" end
+
 local function putFace(m)
     put(indexOf(KINDS, m.kind), m.tile.x, m.tile.y, m.tile.z, m.axis, short(m.x), short(m.y), short(m.z), short(m.bottom), short(min(99, m.top or 99)))
-    put(m.from and short(m.from) or NONE, m.to and short(m.to) or NONE, bit(m.wall), bit(m.rough), short(m.along), short(m.across), short(m.angle), m.flip,
+    put(m.from and short(m.from) or NONE, m.to and short(m.to) or NONE, bit(m.wall), bit(m.rough), short(m.along), short(m.across), isRun(m) and (m.source and m.source.number or 0) or short(m.angle), m.flip,
         m.look, age(m.born))
     put(short(m.appear), short(m.dry), m.wait and short(m.wait) or NONE, m.fade and short(m.fade) or NONE, short(RB.washed(m, m.tile)), short(m.volume or 0),
         short(m.len or 0), bit(m.run), short(m.seed or 0), bit(m.hang), bit(m.drip))
@@ -76,7 +79,14 @@ function Save.write()
     list, n = spots, 0
     Store.each(false, function(m) if not m.axis and not m.life and RB.stage(m) ~= false then putFloor(m) end end)
     list, n = faces, 0
-    Store.each(false, function(m) if m.axis and RB.stage(m) ~= false then putFace(m) end end)
+    local number = 0
+    Store.each(false, function(m)
+        if m.axis and RB.stage(m) ~= false then
+            number = number + 1
+            m.number = number
+            putFace(m)
+        end
+    end)
     list, n = pools, 0
     Store.each(true, putPool)
     list = nil
@@ -135,14 +145,16 @@ function Save.read()
             wash = d[i + 18], dryAt = RB.rain, over = d[i + 19] == 1, small = value(d[i + 17]) ~= nil })
     end
     d = data.faces or {}
+    local faces = {}
     for i = 1, #d - FACE + 1, FACE do
         local axis = d[i + 4]
         local kind = KINDS[d[i]] or "spot"
-        RB.Faces.restore({ small = value(d[i + 23]) ~= nil, dryAt = RB.rain, kind = kind, tile = RB.tile(d[i + 1], d[i + 2], d[i + 3]), axis = axis, x = d[i + 5], y = d[i + 6], z = d[i + 7],
+        local number = floor((i - 1) / FACE) + 1
+        faces[number] = RB.Faces.restore({ small = value(d[i + 23]) ~= nil, dryAt = RB.rain, kind = kind, tile = RB.tile(d[i + 1], d[i + 2], d[i + 3]), axis = axis, x = d[i + 5], y = d[i + 6], z = d[i + 7],
             bottom = d[i + 8], top = d[i + 9], from = value(d[i + 10]), to = value(d[i + 11]), wall = d[i + 12] == 1,
             rough = d[i + 13] == 1, alpha = d[i + 13] == 1 and 0.85 or 1, along = d[i + 14], across = d[i + 15], angle = d[i + 16], flip = d[i + 17],
             look = d[i + 18], born = now - d[i + 19], appear = d[i + 20], dry = d[i + 21], wait = value(d[i + 22]), fade = value(d[i + 23]), wash = d[i + 24],
-            volume = d[i + 25], len = d[i + 26], run = d[i + 27] == 1, seed = d[i + 28], hang = d[i + 29] == 1, drip = d[i + 30] == 1, wait0 = 0 })
+            volume = d[i + 25], len = d[i + 26], run = d[i + 27] == 1, seed = d[i + 28], hang = d[i + 29] == 1, drip = d[i + 30] == 1, wait0 = 0 }, (kind == "run" or kind == "trail") and d[i + 16] > 0 and faces[d[i + 16]] or nil)
     end
     d = data.pools or {}
     for i = 1, #d - POOL + 1, POOL do

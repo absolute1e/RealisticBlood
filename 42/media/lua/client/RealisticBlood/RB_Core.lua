@@ -161,7 +161,8 @@ function RB.stage(m)
         return stage
     end
     stage.fresh, stage.dry = nil, 1
-    if m.fade and not optKeep:getValue() then
+    -- kept: a run came out of it, and it stays as long as that (RB_Faces)
+    if m.fade and not m.kept and not optKeep:getValue() then
         local q = (age - m.appear - dry - m.wait) / (m.fade * optFade:getValue())
         if q >= 1 then return false end
         stage.eaten = q > 0 and RB.LAST * q or 0

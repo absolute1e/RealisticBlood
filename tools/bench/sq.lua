@@ -1,6 +1,6 @@
 -- The same shots at a wall for two versions, at several moments: sq_<version>_<inside|outside>_<seconds>, compared pixel by pixel by sq.py. Prints the images each moment takes.
 local R=RealisticBlood
-local TAG=R.Shapes.sheets.wall_in and "new" or "old"
+local TAG=R.Store.countOnTile and "new" or "old"
 setTick(1/60)
 local count,by=0,{} local real=Renderer.renderPoly Renderer.renderPoly=function(s,t,...) count=count+1 local k=string.match(t.path or '?','RB_(%a+)') or '?' by[k]=(by[k] or 0)+1 return real(s,t,...) end
 local function draw() fire("RenderOpaqueObjectsInWorld",0,1,1,0) fire("OnPostRender") end
@@ -12,7 +12,7 @@ for _,place in ipairs({"outside","inside"}) do
     for i=1,75 do fire("OnTick") if i%3==0 then count=0 draw() most=math.max(most,count) sum=sum+count n=n+1 end end end
   local s=string.format("%s: fight %.0f, most %d | rest after",place,sum/n,most)
   Player.x=100.5 Player.y=102.5 local t=0
-  for _,at in ipairs({5,15,25,45,90,200}) do
+  for _,at in ipairs({5,25,90,200,600}) do
     while t<at*60 do t=t+1 fire("OnTick") if t%15==0 then draw() end end
     for i=1,4 do draw() end count=0 by={} draw() if at==25 or at==90 then local q="" for k,v in pairs(by) do q=q.." "..k.." "..v end print(at,q) end s=s..string.format(" %d s: %d,",at,count) snap("shots/sq_"..TAG.."_"..place.."_"..at..".txt")
   end

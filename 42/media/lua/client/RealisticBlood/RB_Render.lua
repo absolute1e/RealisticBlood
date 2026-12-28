@@ -304,7 +304,7 @@ local LAST = RB.LAST
 local function planNext(m, stage)
     if RB.raining and m.tile.outside then again(4) end
     if stage.fresh then again(m.dry * RB.drySpeed() / (m.small and 15 or 30))
-    elseif m.small and not RB.keepsSmall() then again(stage.eaten > 0 and m.fade * RB.fadeSpeed() / 15 or RB.fadesIn(m)) end
+    elseif m.small and not m.kept and not RB.keepsSmall() then again(stage.eaten > 0 and m.fade * RB.fadeSpeed() / 15 or RB.fadesIn(m)) end
 end
 
 ---------------------------------------------------------------- marks on the floor
@@ -597,7 +597,7 @@ local function makeLive(view, pi)
         elseif keep and m.onGrass then
             local set = c.views[pi]
             if not onScreen or (set and set.built >= m.version) then keep = false end
-        elseif keep and not m.run and restsAt(m) <= RB.now then
+        elseif keep and not m.run and not m.leaving and restsAt(m) <= RB.now then
             if m.isLive then
                 m.isLive = false
                 if Floor.takes(m) then Floor.add(m) end
