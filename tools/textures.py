@@ -25,7 +25,8 @@ def down(A,L):
     h,w=A.shape; a=A.reshape(h//S,S,w//S,S).mean((1,3)); l=(A*L).reshape(h//S,S,w//S,S).mean((1,3))/np.maximum(a,1e-4)
     return a,l
 class Sheet:
-    def __init__(s,name,w,h): s.name,s.a,s.l=name,np.zeros((h,w)),np.zeros((h,w))
+    # the sides must be powers of two, or the game shows the wrong parts of the sheet
+    def __init__(s,name,w,h): w,h=(1<<(v-1).bit_length() for v in(w,h)); s.name,s.a,s.l=name,np.zeros((h,w)),np.zeros((h,w))
     def put(s,x,y,A,L):
         a,l=down(np.clip(A,0,1),np.clip(L,0,1)); h,w=a.shape
         a[0,:]=a[-1,:]=0; a[:,0]=a[:,-1]=0

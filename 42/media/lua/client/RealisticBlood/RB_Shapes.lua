@@ -12,21 +12,23 @@ local floor, min, max, abs, cos, sin = math.floor, math.min, math.max, math.abs,
 ---------------------------------------------------------------- sheets
 
 -- count: shapes in the sheet. across: how many cells one row holds.
+-- Width and height must be powers of two. The game keeps a picture in a texture whose sides are rounded up to one, and counts the parts of it from
+-- there: of a sheet 1536 high it would show pieces of two neighbouring pictures, cut off along a straight line. tools/bench/sheets.py looks after it.
 local function sheet(name, w, h, cellW, cellH, count)
     return { file = "media/textures/RB/RB_" .. name .. ".png", du = cellW / w, dv = cellH / h, across = floor(w / cellW), count = count }
 end
 
 Shapes.sheets = {
-    spot = sheet("spot", 1024, 1536, 64, 64, 24),       -- Shapes.DROPS fell from above, Shapes.STREAKS flew in along +x
-    speck = sheet("speck", 2048, 1536, 128, 128, 12),   -- a scatter of fine dots, thinning out along +x
-    burst = sheet("burst", 2048, 1920, 192, 96, 12),    -- what a whole hit leaves: a fan of blots and dots along +x
-    spray = sheet("spray", 2048, 1920, 192, 96, 12),    -- thinner: what flies furthest
-    wall = sheet("wall", 2048, 1536, 128, 128, 12),     -- dark middle, pale halo, blots and dots
+    spot = sheet("spot", 1024, 2048, 64, 64, 24),       -- Shapes.DROPS fell from above, Shapes.STREAKS flew in along +x
+    speck = sheet("speck", 2048, 2048, 128, 128, 12),   -- a scatter of fine dots, thinning out along +x
+    burst = sheet("burst", 2048, 2048, 192, 96, 12),    -- what a whole hit leaves: a fan of blots and dots along +x
+    spray = sheet("spray", 2048, 2048, 192, 96, 12),    -- thinner: what flies furthest
+    wall = sheet("wall", 2048, 2048, 128, 128, 12),     -- dark middle, pale halo, blots and dots
     run = sheet("run", 256, 2048, 32, 128, 8),
-    mist = sheet("mist", 2048, 1536, 128, 128, 12),
-    haze = sheet("haze", 2048, 1536, 128, 128, 12),     -- the same clouds as in "mist", denser, multiplied by their strength: see drawPuff
-    thread = sheet("thread", 512, 768, 64, 32, 12),
-    long = sheet("long", 1024, 1536, 128, 64, 12),
+    mist = sheet("mist", 2048, 2048, 128, 128, 12),
+    haze = sheet("haze", 2048, 2048, 128, 128, 12),     -- the same clouds as in "mist", denser, multiplied by their strength: see drawPuff
+    thread = sheet("thread", 512, 1024, 64, 32, 12),
+    long = sheet("long", 1024, 2048, 128, 64, 12),
     bits = sheet("bits", 256, 32, 32, 16, 16),
     flesh = sheet("flesh", 128, 32, 32, 32, 3),
 }

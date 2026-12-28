@@ -1,12 +1,14 @@
 # compositor with a depth buffer, depth = x + y + 2z (bigger = nearer), as in the game
-import sys,re,math,numpy as np
+import sys,re,math,os,numpy as np
 from PIL import Image,ImageDraw
 SS=2
 NOFLOOR=0
 TEX={}
 TP={}
 def tex(p):
-    if p not in TEX: TEX[p]=Image.open('../../42/'+p).convert('RGBA')
+    if p not in TEX:
+        # the texture of the game: its sides are rounded up to a power of two, and places in it are counted from there
+        im=Image.open(os.environ.get('MODDIR','../../42')+'/'+p).convert('RGBA'); two=lambda v:1<<(v-1).bit_length(); TEX[p]=Image.new('RGBA',(two(im.width),two(im.height))); TEX[p].paste(im,(0,0))
     return TEX[p]
 COL=dict(Ceramic=(176,172,162),Wood=(133,97,62),Concrete=(118,116,110),Grass=(72,92,44),Carpet=(96,104,128),Sand=(178,158,112),Dirt=(104,82,56),Snow=(222,228,236),Gravel=(120,114,104),Metal=(130,134,140),Tiles=(38,43,47))
 def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
