@@ -463,7 +463,8 @@ local queue, first, last = {}, 1, 0        -- marks waiting to be hung up
 local loading = 0                 -- frames in which more may be done
 
 function Floor.add(m)
-    if m.waiting or m.hung then return end
+    -- what lies on walls, tables, stairs and in snow has no picture for the floor
+    if m.waiting or m.hung or not Floor.takes(m) then return end
     m.waiting = true
     last = last + 1
     queue[last] = m
@@ -481,6 +482,21 @@ local function nextChange(m)
     return 99999
 end
 
+-- One mark that cannot be hung up must not stop the others: it is drawn the other way from then on.
+local told = false
+local function tryHangUp(m)
+    local ok, n = pcall(hangUp, m)
+    if ok then return n end
+    if not told then
+        told = true
+        print("[RB] a mark could not become a part of the floor: " .. tostring(m.turned) .. ", " .. tostring(n))
+    end
+    m.noFloor = true
+    if m.hung then Floor.takeDown(m) end
+    Store.changed(m.chunk)
+    return 0
+end
+
 local function hangQueue()
     local budget = loading > 0 and PIECES * 10 or PIECES
     if loading > 0 then loading = loading - 1 end
@@ -492,7 +508,9 @@ local function hangQueue()
         tries = tries + 1
         m.waiting = nil
         if not m.gone and not m.hung then
-            local n = hangUp(m)
+            -- nil: its part of the map is not there. The mark stays and is asked for again when the chunk comes (chunkLoaded, check).
+            local n = tryHangUp(m)
+            if not n then m.chunk.pending = true end
             if n then
                 budget = budget - n
                 m.refreshAt = RB.now + nextChange(m)
@@ -609,11 +627,22 @@ end
 
 -- A floor that was built or torn up since: its object is another one now. Looks at one tile of the chunk at a time.
 function Floor.check(c)
+    if c.pending then
+        -- some were laid while this part of the map was not there
+        c.pending = nil
+        for pass = 1, 2 do
+            local list = pass == 1 and c.marks or c.pools
+            for i = 1, #list do
+                local m = list[i]
+                if not m.hung and not m.gone and not m.isLive then Floor.add(m) end
+            end
+        end
+    end
     local n = #c.marks
     if n == 0 then return end
     c.checked = (c.checked or 0) % n + 1
     local m = c.marks[c.checked]
-    if not m or not m.hung or #m.hung == 0 then return end
+    if not m or m.gone or not m.hung or #m.hung == 0 then return end
     local p = m.hung[1]
     local cell = p.cell
     if not cell then return end
