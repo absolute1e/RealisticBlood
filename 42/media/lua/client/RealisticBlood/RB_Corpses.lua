@@ -1,5 +1,7 @@
 -- From the death of a body to its puddle. The puddle begins when the body has come to rest, on the floor under the strongest wound,
 -- where that part of the body lies now: not where it was hit, and not under the middle of the body.
+-- At rest means that its bones have stopped (Body.moved), whoever moves them: an animation, the ragdoll of the game or Real Limbs. There is no
+-- time after which it bleeds anyway: a body that is carried away by a car only loses drops.
 -- The game makes the corpse out of the dead character when its physics (or the falling animation) is over, and the corpse keeps that pose. In
 -- that moment the bones of the character can still be asked for.
 require "RealisticBlood/RB_Body"
@@ -13,10 +15,12 @@ RB.Corpses = Corpses
 local floor, sin, cos, atan2, sqrt, min, max, abs = math.floor, math.sin, math.cos, math.atan2, math.sqrt, math.min, math.max, math.abs
 
 local FALL_TIME = 0.7       -- seconds a killed body takes to go down
-local STILL = 0.4           -- so long it must not move to count as at rest
-local LONGEST = 3           -- after that it bleeds where it is
-local SLOW, FAST = 0.12, 0.5 -- tiles a second
+local CHECK = 0.13          -- seconds between two looks at a body that has not stopped yet
+local STILL = 0.5           -- so long it must not move to count as at rest
+local SEATED = 2            -- the same for one that does not lie: it leans on something
+local FAST = 0.5            -- tiles a second
 local MOST_SMEARS = 5
+local MOST_DROPS = 40       -- on the way
 
 -- Distance from the middle of a corpse towards its head, for bodies whose bones cannot be asked for.
 local ALONG = { head = 0.62, neck = 0.5, chest = 0.3, arm = 0.25, belly = 0.08, legs = -0.4 }
@@ -49,6 +53,27 @@ local function onFloor(x, y, z, bx, by)
     return bx, by, z
 end
 
+-- True for a body on a car, or under it: then its blood does not make a puddle on the road.
+local function onVehicle(x, y, z)
+    local tile = RB.tile(floor(x), floor(y), z)
+    tile.peopleAt = nil
+    RB.occupants(tile)
+    return tile.vehicle ~= nil and tile.vehicle:isInBounds(x, y) == true
+end
+
+-- The place of a body that is not a corpse yet, on the floor under its hips.
+local function placeOf(d)
+    local x, y = d.seen.x or d.chr:getX(), d.seen.y or d.chr:getY()
+    local z = d.seen.z and floor(d.seen.z + 0.06) or floor(d.chr:getZ() + 0.01)
+    local tile = RB.tile(floor(x), floor(y), z)
+    if not tile.solid and not tile.water then
+        -- it fell over an edge, and the game still counts it to the floor above
+        local under = RB.groundBelow(x, y, z)
+        if under then z = under.z end
+    end
+    return x, y, z
+end
+
 -- Where the wounded part lies. Returns x, y, the middle of the body, the way it points, and where that is from.
 local function woundOf(death, body)
     local chr = death.chr
@@ -56,8 +81,11 @@ local function woundOf(death, body)
     if chr and (body or chr:isDead()) then
         local cx, cy = chr:getX(), chr:getY()
         Body.asked = 0
-        local p = Body.point(chr, death.part, death.hand, nil)
-        if p.bone and abs(p.x - cx) < 1.5 and abs(p.y - cy) < 1.5 then
+        local seen = death.seen
+        -- a corpse is where the character is; before that the physics may have carried the body away from there
+        if body then seen = nil end
+        local p = Body.point(chr, death.part, death.hand, nil, seen and seen.x, seen and seen.y)
+        if p.bone and (seen or abs(p.x - cx) < 1.5 and abs(p.y - cy) < 1.5) then
             -- the corpse may lie a little beside the character and be turned
             local turn = body and body:getAngle() - chr:getAnimAngleRadians() or 0
             local c, s = cos(turn), sin(turn)
@@ -80,6 +108,10 @@ local function bleed(death, body, delay)
     local thing = body or death.chr
     local x, y, bx, by, angle, from = woundOf(death, body)
     local z = floor(thing:getZ() + 0.01)
+    if not body then
+        local _
+        _, _, z = placeOf(death)
+    end
     x, y, z = onFloor(x, y, z, bx, by)
     if not x then return end
     lie.x, lie.y, lie.angle = bx, by, angle
@@ -105,45 +137,70 @@ function Corpses.died(zombie, death)
     local data = zombie:getModData()
     data.RB_id, data.RB_part, data.RB_x, data.RB_pool = nextId, nil, nil, nil
     death.at, death.chr, death.id = RB.now, zombie, nextId
-    death.x, death.y, death.still, death.smears, death.far = zombie:getX(), zombie:getY(), 0, 0, 0
+    death.x, death.y, death.smears, death.far, death.drops = zombie:getX(), zombie:getY(), 0, 0, 0
+    -- seen: what Body.moved remembers. movedAt: when it moved last. wait: how long it lies still before the first blood comes out from under it
+    death.seen, death.movedAt, death.nextLook, death.nextDrop, death.wait = {}, RB.now, RB.now, RB.now + 2, RB.rnd(1, 1.7)
     waiting[nextId] = death
-    falling[#falling + 1] = death
+    falling[#falling + 1], death.listed = death, true
     nextId = nextId + 1
 end
 
-local function rest(death)
+local function rest(death, x, y, z)
     if death.rested then return end
     death.rested = RB.now
-    say(string.format("at rest %.1f s after death, ragdoll %s", RB.now - death.at, death.ragdoll and "yes" or "no"))
-    RB.Effects.note(death.x, death.y, floor(death.chr:getZ() + 0.01), "at rest")
+    say(string.format("at rest %.1f s after death, still for %.1f s, ragdoll %s, at %.2f %.2f %d", RB.now - death.at, RB.now - death.movedAt, death.ragdoll and "yes" or "no", x, y, z))
+    RB.Effects.note(x, y, z, "at rest")
 end
 
--- Follows a killed body until it lies still. Only its place is looked at, no bones.
-local function follow(d, dt)
+-- Follows a killed body until it lies still.
+local function follow(d)
+    if d.corpse then
+        -- A corpse on a car: when the car drives off, or it is taken down, it bleeds where it lies then.
+        if RB.now < d.nextLook then return true end
+        d.nextLook = RB.now + 0.5
+        local body = d.corpse
+        if not body:getSquare() or RB.now - d.at > 600 then return false end
+        local x, y, z = body:getX(), body:getY(), floor(body:getZ() + 0.01)
+        if abs(x - d.x) + abs(y - d.y) > 0.05 then d.x, d.y, d.movedAt = x, y, RB.now end
+        if RB.now - d.movedAt < d.wait or onVehicle(x, y, z) then return true end
+        rest(d, x, y, z)
+        bleed(d, body, 0.1)
+        sign(body, d)
+        return false
+    end
     if not waiting[d.id] then return false end
     local chr = d.chr
-    if not chr:isDead() then return RB.now - d.at < 1 end
-    local x, y = chr:getX(), chr:getY()
-    local dx, dy = x - d.x, y - d.y
-    local way = sqrt(dx * dx + dy * dy)
-    d.x, d.y = x, y
-    local speed, age = way / dt, RB.now - d.at
+    local age = RB.now - d.at
+    if not chr:isDead() then return age < 1 end
+    if d.bledAt then return age < 600 end       -- only its corpse is still to come
+    if RB.now < d.nextLook then return true end
+    d.nextLook = RB.now + (age < 60 and CHECK or 1)
     if Body.isRagdoll(chr) then d.ragdoll = true end
-    if speed < SLOW then d.still = d.still + dt else d.still = 0 end
-    if not d.rested and age > FALL_TIME and d.still >= STILL and Body.isLow(chr) then rest(d) end
+    if Body.moved(chr, d.seen) then d.movedAt, d.rested = RB.now, nil end
+    local x, y, z = placeOf(d)
+    local dx, dy = x - d.x, y - d.y
+    local way, passed = sqrt(dx * dx + dy * dy), max(0.02, RB.now - (d.lookedAt or RB.now - CHECK))
+    d.x, d.y, d.lookedAt = x, y, RB.now
+    local still, low = RB.now - d.movedAt, Body.isLow(chr)
     -- A body that slides or rolls over the floor leaves a short smear.
-    if speed > FAST and way < 1 and age > 0.25 and Body.isLow(chr) and d.smears < MOST_SMEARS and d.size[2] > 0.5 then
+    if way / passed > FAST and way < 1.5 and age > 0.25 and low and d.smears < MOST_SMEARS and d.size[2] > 0.5 then
         d.far = d.far + way
         if d.far > 0.3 then
             d.far, d.smears = 0, d.smears + 1
-            Drops.smear(x, y, floor(chr:getZ() + 0.01), dx / way, dy / way)
+            Drops.smear(x, y, z, dx / way, dy / way)
         end
     end
-    if age > LONGEST and not d.bledAt and chr:getCurrentSquare() and (Body.isLow(chr) or age > 2 * LONGEST) then
-        rest(d)
-        bleed(d, nil, 0.3)
+    local carried = onVehicle(x, y, z)
+    -- on a car, or dragged for long: a drop now and then
+    if (carried or still < STILL) and RB.now >= d.nextDrop and d.drops < MOST_DROPS then
+        d.nextDrop, d.drops = RB.now + RB.rnd(0.5, 1.2), d.drops + 1
+        Drops.mark(x + RB.bell() * 0.2, y + RB.bell() * 0.2, z, RB.rnd(0.6, 0.9))
     end
-    return age < 60
+    if carried or age < FALL_TIME or still < (low and STILL or SEATED) or not chr:getCurrentSquare() then return age < 600 end
+    rest(d, x, y, z)
+    -- the blood takes a moment to find its way out from under the body
+    if still >= d.wait then bleed(d, nil, 0.1) end
+    return true
 end
 
 ---------------------------------------------------------------- a corpse that was moved
@@ -212,22 +269,30 @@ function Corpses.onBody(body)
         end
         return
     end
-    death.x, death.y = body:getX(), body:getY()
-    rest(death)
-    -- The blood takes a moment to find its way out from under the body.
-    bleed(death, body, max(0.4, RB.rnd(1, 2) - (RB.now - death.rested)))
+    local x, y, z = body:getX(), body:getY(), floor(body:getZ() + 0.01)
+    death.x, death.y = x, y
+    if onVehicle(x, y, z) then
+        -- Real Limbs makes the corpse after a time even if a car still carries the body
+        death.corpse, death.movedAt, death.nextLook = body, RB.now, RB.now + 0.5
+        -- it may still be in the list
+        if not death.listed then falling[#falling + 1], death.listed = death, true end
+        return
+    end
+    rest(death, x, y, z)
+    bleed(death, body, max(0.3, death.wait - (RB.now - death.movedAt)))
     sign(body, death)
 end
 
-function Corpses.update(dt)
+function Corpses.update()
     local n, count = 0, #falling
     for i = 1, count do
         local d = falling[i]
-        if follow(d, dt) then
+        if follow(d) then
             n = n + 1
             falling[n] = d
         else
-            waiting[d.id] = nil
+            d.listed = false
+            if waiting[d.id] == d then waiting[d.id] = nil end
         end
     end
     for i = count, n + 1, -1 do falling[i] = nil end
