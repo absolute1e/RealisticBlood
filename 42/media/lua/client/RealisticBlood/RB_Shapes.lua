@@ -186,6 +186,9 @@ end
 local STRIP = 0.3
 local WALL_STRIP = 0.75   -- on a wall nothing but furniture can stand in front of it
 local ABOVE = 0.015
+-- In the depth maps of the game the face of a wall is up to 0.15 (counted as x + y + 2z) nearer to the camera than the edge of its tile, a window up to
+-- 0.35. With less than that the near side of every strip sinks into the wall: a pale line across the blood.
+local ON_WALL, ON_WINDOW = 0.1, 0.2
 
 local function nearest(poly, a, b)
     local low, high = 99999999, -99999999
@@ -198,7 +201,7 @@ local function nearest(poly, a, b)
 end
 
 -- place(p, q) gives the point in the world.
-local function addQuads(list, poly, tile, place, least)
+local function addQuads(list, poly, tile, place, least, above)
     local n = poly.n
     if n < 3 then return end
     local P, Q, U, V = poly.p, poly.q, poly.u, poly.v
@@ -211,7 +214,7 @@ local function addQuads(list, poly, tile, place, least)
         high = max(high, x + y + 2 * z)
     end
     sx, sy, sz = sx / n, sy / n, sz / n
-    local lift = max(least, (high - sx - sy - 2 * sz) / 2 + ABOVE)
+    local lift = max(least, (high - sx - sy - 2 * sz) / 2 + (above or ABOVE))
     local i = 2
     while i < n do
         local k = i + 1
@@ -225,18 +228,18 @@ local function addQuads(list, poly, tile, place, least)
     end
 end
 
-local function addStrips(list, poly, a, b, tile, place, least, strip)
+local function addStrips(list, poly, a, b, tile, place, least, strip, above)
     local low, high = nearest(poly, a, b)
     local n = max(1, math.ceil((high - low) / (strip or STRIP) - 0.05))
     if n == 1 then
-        addQuads(list, poly, tile, place, least)
+        addQuads(list, poly, tile, place, least, above)
         return
     end
     local step = (high - low) / n
     for i = 1, n do
         cut(poly, spare, a, b, low + step * i)
         cut(spare, band, -a, -b, -(low + step * (i - 1)))
-        addQuads(list, band, tile, place, least)
+        addQuads(list, band, tile, place, least, above)
     end
 end
 
@@ -354,6 +357,6 @@ function Shapes.onWall(tile, axis, x, y, z, along, across, angle, flip, m)
     plane = axis == 1 and x or y
     set(shape, u, z * METRES, along, across, cos(angle), sin(angle), flip)
     cutBox(shape, tilePart, m.from or -99999999, m.to or 99999999, m.bottom * METRES, (m.top or 99) * METRES)
-    addStrips(list, tilePart, 1, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, WALL_STRIP)
+    addStrips(list, tilePart, 1, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, WALL_STRIP, ON_WALL)
     return list
 end

@@ -203,7 +203,7 @@ function snap(name)
  for m,v in pairs(World.mat) do emit("M",m,v) end emit("F",World.snow and "Snow" or World.defaultMat) for t in pairs(World.solidObj) do emit("T",t,69) end for t in pairs(World.trees) do emit("R",t) end for t in pairs(World.fence) do emit("E",t) end
  for t,h in pairs(World.tables) do emit("T",t,h) end
  for _,a in ipairs(Actors) do if not a.gone then emit("A",a.class,a.x,a.y,a.z,a.angle,(a.floor or a.class=="body") and 1 or 0,a.front and 1 or 0) end end
- for key,l in pairs(World.edges) do emit("K",key,l.kind) end if World.roof then emit("Q",World.roof) end
+ for key,l in pairs(World.edges) do local gl="-" for _,q in ipairs(l) do if q==KINDS.glass then gl="glass" elseif q==KINDS.broken then gl="broken" end end emit("K",key,l.kind,gl) end if World.roof then emit("Q",World.roof) end
  for kk,q in pairs(squares) do if q.fo then for n,i in ipairs(q.fo.at) do local t=i.spr.tex local L=q:getLightInfo(0) if i.alpha>0 then emit("X",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,1,1,1,i.alpha,LIGHT[1],LIGHT[2],LIGHT[3],i.spr:getProperties():has('FloorOverlay') and 0 or 1,t.w/t.r[3]) end end end end
  if World.tufts then for kk,q in pairs(squares) do if World.tufts(q.x,q.y) and q.z==0 then emit("U",q.x,q.y) end end end
  emit("G") fire("RenderOpaqueObjectsInWorld",0,1,1,0) emit("O") fire("OnPostRender") Record=false openOut("/dev/null") end

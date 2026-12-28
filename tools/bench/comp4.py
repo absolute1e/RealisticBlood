@@ -3,6 +3,8 @@ import sys,re,math,os,numpy as np
 from PIL import Image,ImageDraw
 SS=2
 NOFLOOR=0
+# In the depth maps of the game the face of a wall is this much nearer (as x + y + 2z) than the edge of its tile, and a window. 0: no walls in the way.
+WALL_NEAR,WINDOW_NEAR=.146,.255
 TEX={}
 TP={}
 def tex(p):
@@ -34,8 +36,8 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
     plane(np.ones((H,W),bool),fx+fy,col)
     def wall(ax,x,y,h0,h1,c,hatch=None):
         # ax W: plane x=const from y..y+1 ; N: plane y=const from x..x+1
-        if ax=='W': u=x-X/64; z=((x+u)*32-Y)/192; m=(u>=y)&(u<=y+1); d=x+u+2*z; f=u-y
-        else: u=y+X/64; z=((y+u)*32-Y)/192; m=(u>=x)&(u<=x+1); d=y+u+2*z; f=u-x
+        if ax=='W': u=x-X/64; z=((x+u)*32-Y)/192; m=(u>=y)&(u<=y+1); d=x+u+2*z+WALL_NEAR; f=u-y
+        else: u=y+X/64; z=((y+u)*32-Y)/192; m=(u>=x)&(u<=x+1); d=y+u+2*z+WALL_NEAR; f=u-x
         m&=(z>=h0)&(z<=h1)
         if hatch: m&=hatch(f,z)
         plane(m,d,c)
@@ -45,6 +47,7 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
         if l[0]=='W': m=re.match(r'([WN])(\d+),(\d+)',l[1]); wall(m[1],int(m[2]),int(m[3]),0,1.0,(196,190,172) if m[1]=='N' else (176,170,152))
         elif l[0]=='K':
             m=re.match(r'([WN])(\d+),(\d+)',l[1]); a=(m[1],int(m[2]),int(m[3])); K=l[2]
+            if K=='door': wall(*a,0,.97,(150,112,74),lambda f,z:(f>.1)&(f<.9)&(z<.85)); wall(*a,0,.97,(196,190,172),lambda f,z:~((f>.1)&(f<.9)&(z<.85)))
             if K=='mesh': wall(*a,0,.8,(150,155,160),meshf)
             elif K=='wire': wall(*a,0,.33,(120,100,75),wiref)
             elif K=='wood': wall(*a,0,.8,(140,104,66))
@@ -112,7 +115,19 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
         for l in L:
             if l[0]=='A': actor(l)
     hidden=0; tot=0
+    def windows():
+        # drawn after the opaque things and what the mod draws with them: a white frame, and glass that can be seen through
+        for l in L:
+            if l[0]!='K' or len(l)<4 or l[3]=='-': continue
+            m=re.match(r'([WN])(\d+),(\d+)',l[1]); ax,x,y=m[1],int(m[2]),int(m[3])
+            if ax=='W': u=x-X/64; z=((x+u)*32-Y)/192; f=u-y; d=x+u+2*z
+            else: u=y+X/64; z=((y+u)*32-Y)/192; f=u-x; d=y+u+2*z
+            into=(f>.14)&(f<.86)&(z>.26)&(z<.84); glass=(f>.21)&(f<.79)&(z>.32)&(z<.78)&~(np.abs(z-.55)<.012); v=into&(d+WINDOW_NEAR>=Z-1e-6)
+            q=v&~glass; rgb[q]=(236,236,232); q=v&glass
+            if l[3]=='glass': rgb[q]=rgb[q]*.55+np.array((120,135,140))*.45
+            Z[v]=np.maximum(Z,d+WINDOW_NEAR)[v]
     for l in L:
+        if l[0]=='O': windows()
         if l[0]=='B': body(float(l[1]),float(l[2]),float(l[4]),float(l[5])==1,True)
         if l[0]=='Y':
             v=list(map(float,l[2:])); xs=[(q-cx)*k+W/2 for q in v[0:8:2]]; ys=[(q-cy)*k+H/2 for q in v[1:8:2]]; r,g_,b,a=v[8:12]; us=v[12:20:2]; vs=v[13:21:2]; d=v[20]
