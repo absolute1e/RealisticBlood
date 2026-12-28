@@ -107,7 +107,7 @@ end
 
 local function giveBack(p)
     Floor.count = Floor.count - 1
-    p.inst, p.cell, p.mark, p.at = nil, nil, nil, nil
+    p.inst, p.cell, p.mark, p.at, p.second = nil, nil, nil, nil, nil
     local list = spare[p.sheet]
     if not list then
         list = {}
@@ -149,6 +149,7 @@ local function cellAt(x, y, z)
         cells[key] = cell
     end
     cell.object, cell.square, cell.grass = object, square, grass
+    cell.cover = RB.tile(x, y, z).mat.cover
     return cell
 end
 
@@ -189,7 +190,7 @@ local function remove(p)
             end
         end
         pieces[#pieces] = nil
-        if p.layer == 1 then cell.marks = (cell.marks or 1) - 1 end
+        if p.layer == 1 and not p.second then cell.marks = (cell.marks or 1) - 1 end
     end
     giveBack(p)
 end
@@ -227,7 +228,7 @@ end
 
 local function insert(cell, p)
     -- every mark has one dry layer: they are counted, not the layers that come and go while it dries
-    if p.layer == 1 then
+    if p.layer == 1 and not p.second then
         if (cell.marks or 0) >= Floor.MOST_ON_TILE then thinOut(cell, p.mark) end
         cell.marks = (cell.marks or 0) + 1
     end
@@ -314,17 +315,20 @@ local function setLook(p, frame, alpha)
     end
 end
 
--- One layer of a mark on one tile. at: where the picture is in its sheet and on the tile.
-local function addPiece(m, at, layer, frame, alpha)
+-- One layer of a mark on one tile. at: where the picture is in its sheet and on the tile. second: the same once more, on top of the first.
+local function addPiece(m, at, layer, frame, alpha, second)
     local p = newPiece(at.sheet)
     if not p then return nil end
-    p.mark, p.layer, p.at = m, layer, at
+    p.mark, p.layer, p.at, p.second = m, layer, at, second
     p.u, p.v, p.w, p.h, p.step, p.sx, p.sy = at.u, at.v, at.w, at.h, at.step, at.sx, at.sy
     p.frame, p.alpha = nil, 0
     setLook(p, frame, alpha)
     insert(at.cell, p)
     Floor.count = Floor.count + 1
     m.hung[#m.hung + 1] = p
+    -- Most of a splash is thin, and the pale joints of tiles show through it as if they lay on top. Twice the same picture is the same blood in
+    -- the same place, only dense. Not puddles: they are dense already and are drawn once while they grow.
+    if at.cell.cover and not second and not m.isPool then addPiece(m, at, layer, frame, alpha, true) end
     return p
 end
 

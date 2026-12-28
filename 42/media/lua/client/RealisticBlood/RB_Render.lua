@@ -12,7 +12,8 @@ local floor, abs, sqrt, min, max, atan2, cos, sin, exp =
 
 -- Tints of what is in the air. The pictures are grey: dark where blood is thick, light at thin edges. Marks: see RB.colours.
 local AIR = { 0.32, 0.016, 0.016 }
-local MIST = { 0.42, 0.05, 0.048 }
+local MIST = { 0.40, 0.018, 0.018 }       -- the red of the mist itself
+local THROUGH = { 0.74, 0.05, 0.06 }      -- how much of the light of the ground comes through it
 
 -- Sets plain textured drawing with normal transparency and leaves the depth buffer untouched.
 local function begin()
@@ -609,13 +610,22 @@ local function drawPuff(p, pi)
     local frame = 1.4 + 13.6 * t
     local k = floor(frame)
     local part = frame - k
-    local sheet, angle = sheets.mist, p.angle + p.turn * t
-    -- Half of what is seen is the ground behind it. Over green grass the same red would look orange.
-    local mist = p.home.mat.mist or MIST
-    local r, g, b = mist[1] * light.r, mist[2] * light.g, mist[3] * light.b
+    local sheet, angle = sheets.haze, p.angle + p.turn * t
+    -- A colour laid half through over the ground mixes with it: red over yellow boards is orange, over white tiles pink. So it works like
+    -- real mist: it swallows the green and the blue of the ground behind it, whatever that is (the ground times the picture), and
+    -- adds a little red of its own, or nothing would be seen over a dark floor.
     local thick = p.thick * min(1, 0.35 + t * 5)
-    drawTurned(sheet, p.look + k * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * (1 - part), 0.06)
-    if k < 15 then drawTurned(sheet, p.look + (k + 1) * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, r, g, b, thick * part, 0.06) end
+    local renderer = getRenderer()
+    renderer:glBlendFunc(774, 771)
+    for i = 0, k < 15 and 1 or 0 do
+        local a = min(1, thick * 1.2) * (i == 0 and 1 - part or part)
+        drawTurned(sheet, p.look + (k + i) * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, THROUGH[1] * a, THROUGH[2] * a, THROUGH[3] * a, a, 0.06)
+    end
+    renderer:glBlendFunc(1, 771)
+    local a = thick * 0.4
+    drawTurned(sheet, p.look + min(15, floor(frame + 0.5)) * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, MIST[1] * light.r * a, MIST[2] * light.g * a,
+        MIST[3] * light.b * a, a, 0.06)
+    renderer:glBlendFunc(770, 771)
 end
 
 local STRETCHED, TORN = 0.24, 0.36   -- seconds until a thread is at its full length and until it tears

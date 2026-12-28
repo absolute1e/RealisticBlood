@@ -8,7 +8,7 @@ TP={}
 def tex(p):
     if p not in TEX: TEX[p]=Image.open('../../42/'+p).convert('RGBA')
     return TEX[p]
-COL=dict(Ceramic=(176,172,162),Wood=(133,97,62),Concrete=(118,116,110),Grass=(72,92,44),Carpet=(96,104,128),Sand=(178,158,112),Dirt=(104,82,56),Snow=(222,228,236),Gravel=(120,114,104),Metal=(130,134,140))
+COL=dict(Ceramic=(176,172,162),Wood=(133,97,62),Concrete=(118,116,110),Grass=(72,92,44),Carpet=(96,104,128),Sand=(178,158,112),Dirt=(104,82,56),Snow=(222,228,236),Gravel=(120,114,104),Metal=(130,134,140),Tiles=(38,43,47))
 def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
     L=[l.split() for l in open(path)]
     if center is None:
@@ -28,6 +28,7 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
     if default in('Ceramic','Concrete','Wood'):
         q=(.25 if default=='Ceramic' else .125 if default=='Wood' else 1)
         e=(np.mod(fy,q)<.012)| ((np.mod(fx,q)<.012) if default!='Wood' else False); col[e]*=.84
+    if default=='Tiles': col[(np.mod(Y,16)<1.2)|(np.mod(X,32)<1.2)]=150
     plane(np.ones((H,W),bool),fx+fy,col)
     def wall(ax,x,y,h0,h1,c,hatch=None):
         # ax W: plane x=const from y..y+1 ; N: plane y=const from x..x+1
@@ -124,6 +125,8 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
             t=(T[vi,ui]*(1-fu)+T[vi,ui+1]*fu)*(1-fv)+(T[vi+1,ui]*(1-fu)+T[vi+1,ui+1]*fu)*fv
             A=t[...,3:]/255*a*ins[...,None]
             if depth: A=A*(d>=Z[Y0:Y1,X0:X1]-1e-6)[...,None]
+            if 'RB_haze' in l[1]:      # 774: the ground times the picture, 1: added
+                c=t[...,:3]/255*np.array([r,g_,b])*(A>0); rgb[Y0:Y1,X0:X1]=(rgb[Y0:Y1,X0:X1]*c if v[21]==774 else c*255)+rgb[Y0:Y1,X0:X1]*(1-A); continue
             if 'RB_floor' in l[1]: rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r,g_,b])*(A>0); continue
             rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+np.clip(t[...,:3]*np.array([r,g_,b]),0,255)*A
             continue

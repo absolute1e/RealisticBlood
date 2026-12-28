@@ -5,18 +5,19 @@ local RB = RealisticBlood
 
 -- look: "smooth" keeps blood on top with a clean edge, "soft" soaks it up through fibres, "ragged" breaks it up between
 -- blades or lumps. gloss: shine of wet blood. colours: only for snow, everything else has one of the two sets of RB.colours.
--- mist: colour of the mist over this ground, if not the usual one.
+-- cover: the floor has pale joints that show through thin blood, so it is laid twice there (RB_Floor).
 -- marks: how well small marks show. seams: 1 = joints between boards, 2 = joints both ways.
 RB.MATERIALS = {
-    Ceramic  = { look = "smooth", gloss = 1, marks = 1, seams = 2 },
+    Ceramic  = { look = "smooth", gloss = 1, marks = 1, seams = 2, cover = true },
+    Tiles    = { look = "smooth", gloss = 0.6, marks = 0.95, cover = true },     -- tiles the game gives no material, see below
     Metal    = { look = "smooth", gloss = 1, marks = 1 },
     Wood     = { look = "smooth", gloss = 0.8, marks = 1, seams = 1 },
     Concrete = { look = "smooth", gloss = 0.6, marks = 0.95 },
     Carpet   = { look = "soft", gloss = 0, marks = 0.85 },
-    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32, mist = { 0.46, 0.005, 0.085 } },
-    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6, mist = { 0.44, 0.03, 0.07 } },
+    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32 },
+    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6 },
     Gravel   = { look = "ragged", gloss = 0.1, marks = 0.6 },
-    Sand     = { look = "soft", gloss = 0, marks = 0.7, mist = { 0.43, 0.03, 0.07 } },
+    Sand     = { look = "soft", gloss = 0, marks = 0.7 },
     Snow     = { look = "soft", gloss = 0, marks = 0.9, colours = { wet = { 0.55, 0.025, 0.035 }, dry = { 0.36, 0.05, 0.05 }, drysmall = { 0.36, 0.05, 0.05 } } },
 }
 RB.MATERIALS.BrokenGlass = RB.MATERIALS.Ceramic
@@ -33,6 +34,8 @@ function RB.readSurface(tile, square)
         local props = object:getProperties()
         if props then
             name = props:get("FootstepMaterial") or name
+            -- the game forgot some floors of tiles: floors_interior_tilesandwood_01_32 to 39
+            if not name and props:get("Material") == "Brick" and props:get("MoveType") == "FloorTile" then name = "Tiles" end
             local isTable = object:isTableSurface()
             local solid = props:has(IsoFlagType.solid)
             if isTable or solid or props:has(IsoFlagType.solidtrans) then

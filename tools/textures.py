@@ -183,6 +183,8 @@ if want('mist'):
             dt=smooth(.5-dots/1.5)*np.clip((t*3.4-when)/.25,0,1)*np.clip((.96-t)/.4-when*.25,0,1)*.55
             sh.put(*at(k,j,MORE,128,128,2048),np.clip(1-(1-np.clip(A,0,.56))*(1-dt),0,.75),np.clip(.9-.4*dt+.2*(N1-.5),0,1))
     sh.save()
+    # the same clouds for the mist in the air: denser, and white times their strength
+    a=np.round((1-(1-np.round(sh.a*51)/51)**2.4)*63)*4; p=os.path.join(OUT,'RB_haze.png'); Image.fromarray(np.dstack([a]*4).astype(np.uint8)).save(p,optimize=True); print('haze',os.path.getsize(p)//1024,'KB',flush=True)
 def strand(rng,X,Y,L,x0,w0,bend,drop,branch):
     # a curved string: many small discs, each with the time at which blood gets there
     n=70; s=np.linspace(0,1,n); a=np.cumsum(rng.normal(size=n)*bend); a-=np.linspace(0,a[-1]*.6,n)

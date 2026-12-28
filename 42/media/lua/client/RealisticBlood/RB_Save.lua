@@ -10,7 +10,7 @@ RB.Save = Save
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 local FORMAT = 3
 
-local MATERIAL_NAMES = { "Ceramic", "Metal", "Wood", "Concrete", "Carpet", "Grass", "Dirt", "Gravel", "Sand", "Snow" }
+local MATERIAL_NAMES = { "Ceramic", "Metal", "Wood", "Concrete", "Carpet", "Grass", "Dirt", "Gravel", "Sand", "Snow", "Tiles" }
 local KINDS = { "spot", "speck", "wall", "run", "flesh", "burst" }
 local TURNED_NAMES = { "burst", "spray", "splash", "seam", "flesh", "speck", "drop", "streak" }
 local POOL_KINDS = { "pool", "rag", "soft" }

@@ -47,7 +47,7 @@ local function edgeObj(e,d) local o={class=e.class or "IsoObject"} local flags=e
 local function obj(mat,h,solid,table_,cont,fl) return {isFloorObj=fl,getProperties=function() return {get=function(_,n) return n=="FootstepMaterial" and mat or nil end,has=function(_,f) return (fl and f=="solidfloor") or (f=="solid" and solid=="solid") or (f=="solidtrans" and solid=="solidtrans") end} end,
  isTableSurface=function() return table_==true end,getSurfaceOffsetNoTable=function() return h or 0 end,getContainer=function() return cont end} end
 function Sq:floorObj() if not self.solid then return nil end if not self.fo then local o=obj(nil,0,nil,false,nil,true) local at={} local sq=self
-  o.getProperties=function() return {get=function(_,n) return n=="FootstepMaterial" and (World.mat[sq.k] or World.defaultMat) or nil end,has=function(_,f) return f=="solidfloor" end} end
+  o.getProperties=function() return {get=function(_,n) local m=World.mat[sq.k] or World.defaultMat if m=="Tiles" then return n=="Material" and "Brick" or n=="MoveType" and "FloorTile" or nil end return n=="FootstepMaterial" and m or nil end,has=function(_,f) return f=="solidfloor" end} end
   local al={size=function() return #at end,get=function(_,i) assert(at[i+1]) return at[i+1] end,indexOf=function(_,q) for i=1,#at do if at[i]==q then return i-1 end end return -1 end}
   o.at=at o.AttachExistingAnim=function(_,spr,ox,oy,a,b,c,d,tint) assert(spr.tex and ox==floor(ox) and oy==floor(oy) and tint) local i={spr=spr,sx=-ox,sy=-oy,alpha=1,tint=tint} i.SetAlpha=function(s,v) assert(v>=0 and v<=1) s.alpha=v end i.SetTargetAlpha=function() end at[#at+1]=i Hangs=(Hangs or 0)+1 sq.dirty=true end
   o.getAttachedAnimSprite=function() return al end o.RemoveAttachedAnim=function(_,i) assert(at[i+1]) table.remove(at,i+1) sq.dirty=true end self.fo=o end return self.fo end
@@ -170,8 +170,8 @@ Anchor=nil CAMX,CAMY=-959.6,5860.3
 IsoSpriteInstance={new=function(sp) return {setScale=function() end,render=function(s,obj,x,y,z,dir,ox,oy,c,prep) assert(MaskOff,"mask") assert(obj==Carrier and Carrier.out,"carrier") assert(c.a==0) assert(x==x and y==y and z==z) Anchor=x+y+2*z end} end}
 local function num(v) assert(type(v)=="number" and v==v and v>-1e8 and v<1e8,"bad number") return v end
 Blend=770 Renderer={glBlendFunc=function(_,a,b) assert(b==771) Blend=a end,glDepthMask=function(_,v) MaskOff=not v end,renderPoly=function(_,t,x1,y1,x2,y2,x3,y3,x4,y4,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4)
- assert(MaskOff and Anchor,"no anchor") Draws=Draws+1 assert((Blend==1)==(string.find(t.path,'RB_floor')~=nil),'blend') num(x1) num(y4) num(x3) num(y2) num(v4) assert(a>0 and a<=1.001 and r<=1.5,"colour") assert(u1>=-0.001 and u1<=1.001 and v3>=-0.001 and v3<=1.001,"uv")
- if Record then emit("Y",t.path,x1+CAMX,y1+CAMY,x2+CAMX,y2+CAMY,x3+CAMX,y3+CAMY,x4+CAMX,y4+CAMY,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4,Anchor) end Anchor=nil end}
+ assert(MaskOff and Anchor,"no anchor") Draws=Draws+1 if string.find(t.path,'RB_haze') then assert(Blend==774 or Blend==1,'blend') else assert((Blend==1)==(string.find(t.path,'RB_floor')~=nil) and Blend~=774,'blend') end num(x1) num(y4) num(x3) num(y2) num(v4) assert(a>0 and a<=1.001 and r<=1.5,"colour") assert(u1>=-0.001 and u1<=1.001 and v3>=-0.001 and v3<=1.001,"uv")
+ if Record then emit("Y",t.path,x1+CAMX,y1+CAMY,x2+CAMX,y2+CAMY,x3+CAMX,y3+CAMY,x4+CAMX,y4+CAMY,r,g,b,a,u1,v1,u2,v2,u3,v3,u4,v4,Anchor,Blend) end Anchor=nil end}
 function getCameraOffX() return CAMX end function getCameraOffY() return CAMY end
 function getPlayerScreenLeft() return 0 end function getPlayerScreenTop() return 0 end
 function isoToScreenX(p,x,y,z) return ((x-y)*64-CAMX)/Zoom end function isoToScreenY(p,x,y,z) return ((x+y)*32-z*192-CAMY)/Zoom end

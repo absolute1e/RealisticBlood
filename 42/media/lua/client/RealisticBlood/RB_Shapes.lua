@@ -24,6 +24,7 @@ Shapes.sheets = {
     wall = sheet("wall", 2048, 1536, 128, 128, 12),     -- dark middle, pale halo, blots and dots
     run = sheet("run", 256, 2048, 32, 128, 8),
     mist = sheet("mist", 2048, 1536, 128, 128, 12),
+    haze = sheet("haze", 2048, 1536, 128, 128, 12),     -- the same clouds as in "mist", denser, multiplied by their strength: see drawPuff
     thread = sheet("thread", 512, 768, 64, 32, 12),
     long = sheet("long", 1024, 1536, 128, 64, 12),
     bits = sheet("bits", 256, 32, 32, 16, 16),
