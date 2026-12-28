@@ -105,10 +105,20 @@ function Pools.isDry(p) return RB.now > p.born + p.grow + REST + p.dry * RB.dryS
 
 local KIND = { smooth = "pool", ragged = "rag", soft = "soft" }
 
+-- A puddle that stops growing half way keeps the outline it has then. There are pictures for two of them (tools/turned.py); it goes on to the next.
+local CUTS = { 6, 10 }
+local function stopAt(p, frame)
+    p.full = nil
+    for i = #CUTS, 1, -1 do
+        if frame <= CUTS[i] then p.full = CUTS[i] end
+    end
+    p.turned = p.full and p.kind .. "_" .. p.full or p.kind
+end
+
 local function lay(p)
     local s = p.scale
     local ahead = (Shapes.POOL_W / 2 - Shapes.POOL_START) * s
-    p.midX, p.midY = Floor.toPixel(p.x + p.dx * ahead, p.y + p.dy * ahead)
+    p.midX, p.midY = Floor.toPixel(p.x + p.dx * ahead, p.y + p.dy * ahead, p.zoom)
     p.x, p.y = p.midX - p.dx * ahead, p.midY - p.dy * ahead
     p.area = outlineOf(p).area * s * s
     p.isPool, p.tile = true, RB.tile(floor(p.x), floor(p.y), p.z)
@@ -229,7 +239,7 @@ function Pools.start(body, x, y, z, size, delay)
         scale = scale * 0.82   -- too little room
     end
     scale = scale * RB.poolSize() * sqrt(min(2, RB.flowAmount()))
-    local size, along = Floor.size(kind, Shapes.POOL_W / 2 * scale)
+    local size, along, zoom = Floor.poolSize(kind, Shapes.POOL_W / 2 * scale)
     if along / (Shapes.POOL_W / 2) > scale * 1.45 then
         -- There is no room for a puddle, or the wound hardly bleeds: a few blots.
         RB.Drops.splash(x, y, z, way.dx, way.dy)
@@ -239,15 +249,13 @@ function Pools.start(body, x, y, z, size, delay)
         end
         return nil
     end
-    -- Puddles much larger than usual, by the player's setting, have no turned pictures.
-    local turned = scale < along / (Shapes.POOL_W / 2) * 1.2 and kind or nil
-    if turned then scale = along / (Shapes.POOL_W / 2) end
+    scale = along / (Shapes.POOL_W / 2)
     recent[#recent + 1] = way.shape
     if #recent > 5 then table.remove(recent, 1) end
     local p = {
         x = x, y = y, z = z, kind = kind, shape = way.shape, flip = way.flip, dx = way.dx, dy = way.dy, scale = scale,
         born = RB.now + delay, grow = RB.rnd(3, 6) / RB.growSpeed(), dry = RB.rnd(360, 720), wash = 0, dryAt = RB.rain, mat = mat, serial = nextSerial,
-        turned = turned, size = size, dir = way.dir,
+        turned = kind, size = size, zoom = zoom, dir = way.dir,
     }
     nextSerial = nextSerial + 1
     growing[#growing + 1] = p
@@ -266,14 +274,11 @@ function Pools.sheet(p) return Shapes.sheets[p.kind .. floor(p.shape / 3)], p.sh
 -- Puts back a puddle from the save.
 function Pools.restore(p)
     if not Shapes.outlines[p.kind] or not outlineOf(p) then return end
-    local size, along = Floor.size(p.kind, Shapes.POOL_W / 2 * p.scale)
-    local want = along / (Shapes.POOL_W / 2)
-    if p.full then p.noFloor = true end
-    if want < p.scale * 1.6 and p.scale < want * 1.2 then
-        -- puddles of older saves are turned a little, to a direction there is a picture for
-        p.turned, p.size, p.scale, p.flip = p.kind, size, want, 1
-        p.dir, p.dx, p.dy = Floor.direction(p.kind, p.dx, p.dy)
-    end
+    local size, along, zoom = Floor.poolSize(p.kind, Shapes.POOL_W / 2 * p.scale)
+    -- puddles of older saves are turned a little, to a direction there is a picture for
+    p.size, p.zoom, p.scale, p.flip = size, zoom, along / (Shapes.POOL_W / 2), 1
+    p.dir, p.dx, p.dy = Floor.direction(p.kind, p.dx, p.dy)
+    if p.full then stopAt(p, p.full) else p.turned = p.kind end
     lay(p)
     Store.add(p)
     markTouching(p)
@@ -281,24 +286,26 @@ end
 
 -- The body is gone from here: the puddle stays as large as it is now.
 function Pools.cut(p)
-    if p.gone or RB.now >= p.born + p.grow then return end
-    p.body = nil
+    if p.gone or p.wasCut or RB.now >= p.born + p.grow then return end
+    p.body, p.wasCut = nil, true
     if RB.now <= p.born then
         rests[p.serial] = p.area
         Store.remove(p)
         return
     end
-    local frame = floor(Pools.stage(p).frame)
-    local part = frame / (p.full or GROWN)
+    local before = p.full or GROWN
+    stopAt(p, math.ceil(Pools.stage(p).frame))
+    local part = (p.full or GROWN) / before
+    if p.full and p.full > before then p.full, part = before, 1 end
     rests[p.serial] = p.area * (1 - part)
-    p.full, p.grow, p.area, p.noFloor = max(1, frame), RB.now - p.born, p.area * max(0.1, part), true
+    p.area = p.area * part
 end
 
 -- Lets a new puddle grow to a given area at most.
 function Pools.limit(p, area)
     if p.area <= area then return end
-    p.full, p.noFloor = max(1, floor(GROWN * area / p.area)), true
-    p.area = p.area * p.full / GROWN
+    stopAt(p, area / p.area > 0.6 and CUTS[2] or CUTS[1])
+    p.area = min(area, p.area * p.full / GROWN)
 end
 
 -- What is left in the body a puddle came from, as an area. Can be asked once. Nil: nothing.

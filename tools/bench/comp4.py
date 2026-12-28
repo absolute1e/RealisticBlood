@@ -89,11 +89,11 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
     wx=(px+.5-W/2)/k+cx; wy=(py+.5-H/2)/k+cy; gx=(wx/64+wy/32)/2; gy=(wy/32-wx/64)/2; ox,oy=np.floor(gx),np.floor(gy)
     for l in L:
         if l[0]!='X': continue
-        u,v,w,h,tx_,ty_,tz_,sx,sy,r,g_,b,a,lr,lg,lb,*wh=map(float,l[2:]); PX=(tx_-ty_)*64-64+sx; PY=(tx_+ty_)*32-192-tz_*192+sy
-        X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+w-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+h-cy)*k+H/2)+2)
+        u,v,w,h,tx_,ty_,tz_,sx,sy,r,g_,b,a,lr,lg,lb,*wh=map(float,l[2:]); zm=wh[1] if len(wh)>1 else 1; PX=(tx_-ty_)*64-64+sx; PY=(tx_+ty_)*32-192-tz_*192+sy
+        X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+w*zm-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+h*zm-cy)*k+H/2)+2)
         if X0>=X1 or Y0>=Y1: continue
         if l[1] not in TP: TP[l[1]]=np.asarray(tex(l[1])).astype(float)
-        T=TP[l[1]]; qx=wx[Y0:Y1,X0:X1]-PX; qy=wy[Y0:Y1,X0:X1]-PY
+        T=TP[l[1]]; qx=(wx[Y0:Y1,X0:X1]-PX)/zm; qy=(wy[Y0:Y1,X0:X1]-PY)/zm
         ins=(qx>=0)&(qx<w)&(qy>=0)&(qy<h)&((ox[Y0:Y1,X0:X1]==tx_)&(oy[Y0:Y1,X0:X1]==ty_) if not(wh and wh[0]) else (gx[Y0:Y1,X0:X1]<=tx_+1)&(gy[Y0:Y1,X0:X1]<=ty_+1))
         ui=np.clip(np.floor(qx+u).astype(int),0,2047); vi=np.clip(np.floor(qy+v).astype(int),0,2047); t=T[vi,ui]*ins[...,None]
         t=t*(Z[Y0:Y1,X0:X1]<=(gx+gy)[Y0:Y1,X0:X1]+.02)[...,None]

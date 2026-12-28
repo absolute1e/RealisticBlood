@@ -390,7 +390,8 @@ local function drawFace(m, pi)
         if m.small then putFrame(layer, sheet, look, stage.eaten, LAST, pieces, colours.drysmall, alpha * stage.dry * 0.92, pi, true)
         else put(layer, sheet, look + LAST * sheet.count, pieces, colours.dry[1], colours.dry[2], colours.dry[3], alpha * stage.dry, pi) end
     end
-    if stage.fresh then putFrame(layer, sheet, look, stage.fresh, LAST, pieces, colours.wet, alpha, pi, m.small and stage.dry > 0) end
+    -- it dries in steps, like the blood on the floor: one picture at a time, the next after some ten seconds
+    if stage.fresh then putFrame(layer, sheet, look, stage.fresh, LAST, pieces, colours.wet, alpha, pi, target ~= live or m.small and stage.dry > 0) end
 end
 
 local function putFace(m, pi)
@@ -718,8 +719,10 @@ local function drawPuff(p, pi)
     local thick = p.thick * min(1, 0.35 + t * 5)
     local renderer = getRenderer()
     renderer:glBlendFunc(774, 771)
-    for i = 0, k < 15 and 1 or 0 do
-        local a = min(1, thick * 1.1) * (i == 0 and 1 - part or part)
+    -- of the time between two frames the first and the last part show just one of them: a third less to draw
+    local next = k < 15 and max(0, min(1, (part - 0.25) / 0.5)) or 0
+    for i = next < 1 and 0 or 1, next > 0 and 1 or 0 do
+        local a = min(1, thick * 1.1) * (i == 0 and 1 - next or next)
         drawTurned(sheet, p.look + (k + i) * sheet.count, x, y, z, cx, cy, half, half, angle, p.flip, THROUGH[1] * a, THROUGH[2] * a, THROUGH[3] * a, a, 0.06)
     end
     renderer:glBlendFunc(1, 771)

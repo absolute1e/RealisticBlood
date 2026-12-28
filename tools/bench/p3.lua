@@ -13,7 +13,7 @@ ok("puddle under the wounded part",worst<.16 and miss<20,string.format("worst %.
 setup(3) local z=newChr("IsoZombie",100.5,100.5,0) table.insert(Actors,z) hitz(z,W,"ShotChest") z.dead=true z.ragdoll=true z.vx,z.vy=-2.2,.4 z.pose="falling" fire("OnZombieDead",z) run(.5) z.floor=true z.pose="back" run(.7) local fly=#pools() z.vx,z.vy=0,0 run(.6) z.ragdoll=false local b=die(z,.02) z.dead=true run(.05) local p=pools()[1]
 ok("thrown body",fly==0 and #pools()==1 and off(b,"ShotChest",p)<.16,"while it flew",fly,"starts",string.format("%.2f off the wound, %.1f tiles from the hit, in %.1f s",off(b,"ShotChest",p),100.5-p.x,p.born-R.now))
 -- 3 rolls longer than three seconds
-setup(4) z=newChr("IsoZombie",100.5,100.5,0) table.insert(Actors,z) hitz(z,Pi,"ShotChest") z.dead=true z.floor=true z.ragdoll=true z.pose="back" z.vx,z.vy=.4,0 fire("OnZombieDead",z) run(9) local early=#pools() z.vx,z.vy=0,0 run(3) ok("rolls for 9 s: a puddle only when it has stopped, without a corpse too",early==0 and #pools()==1,early,#pools())
+setup(4) z=newChr("IsoZombie",100.5,100.5,0) table.insert(Actors,z) hitz(z,Pi,"ShotChest") z.dead=true z.floor=true z.ragdoll=true z.pose="back" z.vx,z.vy=.4,0 fire("OnZombieDead",z) run(9) local early=#pools() z.vx,z.vy=0,0 for i=1,200 do run(1/60) if #pools()>0 then break end end run(.5) ok("rolls for 9 s: a puddle only when it has stopped, without a corpse too",early==0 and #pools()==1,early,#pools())
 -- somebody drags it on before the game has made the corpse
 z.vx=1 run(1.2) z.vx=0 b=die(z,.02) run(6) ok("its first puddle stays, the rest runs out where it lies",#pools()>=1 and #pools()<=2 and pools()[1].full~=nil,#pools(),"cut at frame",pools()[1].full)
 -- 4 several wounds: the strongest

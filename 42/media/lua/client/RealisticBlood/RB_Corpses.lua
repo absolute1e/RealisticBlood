@@ -172,8 +172,14 @@ local function follow(d)
     local chr = d.chr
     local age = RB.now - d.at
     if not chr:isDead() then return age < 1 end
-    if d.bledAt then return age < 600 end       -- only its corpse is still to come
     if RB.now < d.nextLook then return true end
+    if d.bledAt then
+        -- Only its corpse is still to come. If somebody drags it on before that, no more comes out here.
+        d.nextLook = RB.now + CHECK
+        local p = d.pool
+        if p and not p.gone and not p.wasCut and RB.now < p.born + p.grow and Body.moved(chr, d.seen) and abs(d.seen.x - d.restX) + abs(d.seen.y - d.restY) > 0.3 then Pools.cut(p) end
+        return age < 600
+    end
     d.nextLook = RB.now + (age < 60 and CHECK or 1)
     if Body.isRagdoll(chr) then d.ragdoll = true end
     if Body.moved(chr, d.seen) then d.movedAt, d.rested = RB.now, nil end
@@ -199,7 +205,10 @@ local function follow(d)
     if carried or age < FALL_TIME or still < (low and STILL or SEATED) or not chr:getCurrentSquare() then return age < 600 end
     rest(d, x, y, z)
     -- the blood takes a moment to find its way out from under the body
-    if still >= d.wait then bleed(d, nil, 0.1) end
+    if still >= d.wait then
+        d.restX, d.restY = d.seen.x or x, d.seen.y or y
+        bleed(d, nil, 0.1)
+    end
     return true
 end
 

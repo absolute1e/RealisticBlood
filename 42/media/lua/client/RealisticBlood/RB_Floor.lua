@@ -36,8 +36,10 @@ local function round(v) return floor(v + 0.5) end
 
 -- The nearest place that is a whole pixel on the map: the game puts the pictures of the floor on whole pixels, and a mark must not
 -- move when it becomes one of them.
-function Floor.toPixel(x, y)
-    local a, b = round((x - y) * 64) / 64, round((x + y) * 32) / 32
+-- zoom: a picture that is drawn larger goes to every second or fourth pixel, so that its own pixels fall on the edges of the tiles.
+function Floor.toPixel(x, y, zoom)
+    zoom = zoom or 1
+    local a, b = round((x - y) * 64 / zoom) * zoom / 64, round((x + y) * 32 / zoom) * zoom / 32
     return (a + b) / 2, (b - a) / 2
 end
 
@@ -58,6 +60,20 @@ function Floor.size(kind, along)
         if abs(sizes[i][1] - along) < abs(sizes[best][1] - along) then best = i end
     end
     return best, sizes[best][1], sizes[best][2]
+end
+
+-- The same for puddles, which may be of any size by the settings of the player. There are pictures for the usual ones; larger ones are the same
+-- pictures drawn two or four times as large. Third: how many times.
+function Floor.poolSize(kind, along)
+    local sizes, best, half, zoom, off = TURNED[kind].sizes, 1, 0, 1, 99
+    for z = 0, 2 do
+        for i = 1, #sizes do
+            local a = sizes[i][1] * 2 ^ z
+            local d = max(a / along, along / a)
+            if d < off then best, half, zoom, off = i, a, 2 ^ z, d end
+        end
+    end
+    return best, half, zoom
 end
 
 function Floor.shapes(kind) return TURNED[kind].shapes end
@@ -293,7 +309,14 @@ local function lookAt(m)
     if wash >= 1 then return false end
     local mat = m.tile.mat
     local all, fresh, last
-    if m.axis then
+    if m.isPool and m.full then
+        -- it stopped half way: its outline stays, only the colour changes
+        local s = RB.Pools.stage(m)
+        if not s then return nil end
+        frame[DRY], alpha[DRY] = 1, min(1, s.aged * 14)
+        frame[FRESH], alpha[FRESH] = 0, 1 - s.aged
+        return look, 1 - wash
+    elseif m.axis then
         local s = RB.stage(m)
         if not s then return s end
         all = (1 - wash) * m.alpha
@@ -346,6 +369,11 @@ local function setLook(p, frame, alpha)
     if p.frame ~= frame then
         p.frame = frame
         p.texture:setRegion(p.u + frame * p.step, p.v, w, p.h)
+        if p.zoom > 1 then
+            -- the part of the sheet stays, only the size it is drawn at grows
+            p.texture:setWidth(w * p.zoom)
+            p.texture:setHeight(p.h * p.zoom)
+        end
     end
     if p.alpha ~= alpha then
         p.alpha = alpha
@@ -361,7 +389,7 @@ local function addPiece(m, at, layer, frame, alpha, second)
     local p = newPiece(at.sheet, at.cell.axis)
     if not p then return nil end
     p.mark, p.layer, p.at, p.second = m, layer, at, second
-    p.u, p.v, p.w, p.h, p.step, p.sx, p.sy = at.u, at.v, at.w, at.h, at.step, at.sx, at.sy
+    p.u, p.v, p.w, p.h, p.step, p.sx, p.sy, p.zoom = at.u, at.v, at.w, at.h, at.step, at.sx, at.sy, at.zoom or 1
     p.frame, p.alpha = nil, 0
     setLook(p, frame, alpha)
     insert(at.cell, p)
@@ -415,7 +443,9 @@ local function plan(m)
     local z = m.tile.z
     local mx, my = m.midX or m.x, m.midY or m.y
     -- the picture on the map, in pixels
-    local left, top = round((mx - my) * 64) + at[i + 6], round((mx + my) * 32) - z * 192 + at[i + 7]
+    local zoom = m.zoom or 1
+    local left, top = round((mx - my) * 64 / zoom) * zoom + at[i + 6] * zoom, round((mx + my) * 32 / zoom) * zoom - z * 192 + at[i + 7] * zoom
+    w, h = w * zoom, h * zoom
     local home = RB.tile(floor(m.x), floor(m.y), z)
     if not home.square then return nil end
     local places, count = {}, 0
@@ -436,8 +466,8 @@ local function plan(m)
                             local cell = cellAt(tx, ty, z)
                             if cell then
                                 count = count + 1
-                                places[count] = { cell = cell, sheet = sheet, u = u + a - left, v = v + b - top, w = c - a, h = d - b, step = w + 1, sx = a - x0,
-                                    sy = 192 + b - y0 }
+                                places[count] = { cell = cell, sheet = sheet, u = u + (a - left) / zoom, v = v + (b - top) / zoom, w = (c - a) / zoom, h = (d - b) / zoom,
+                                    step = w / zoom + 1, sx = a - x0, sy = 192 + b - y0, zoom = zoom }
                             end
                         end
                     end
