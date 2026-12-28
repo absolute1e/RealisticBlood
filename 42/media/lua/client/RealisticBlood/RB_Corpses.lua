@@ -19,6 +19,7 @@ local CHECK = 0.13          -- seconds between two looks at a body that has not 
 local STILL = 0.5           -- so long it must not move to count as at rest
 local SEATED = 2            -- the same for one that does not lie: it leans on something
 local FAST = 0.5            -- tiles a second
+local TWITCH, NOD = 0.12, 0.2 -- how far the hips and the head may move, in tiles, while it still counts as lying in the same place
 local MOST_SMEARS = 5
 local MOST_DROPS = 40       -- on the way
 
@@ -152,6 +153,20 @@ local function rest(death, x, y, z)
     RB.Effects.note(x, y, z, "at rest")
 end
 
+-- A body that has come to rest often twitches once more. That does not count, only if it goes somewhere else.
+local function staysThere(d)
+    local a, b, h, k = d.hips, d.head, d.seen[1], d.seen[2]
+    if not d.rested or not a or not h then return false end
+    if abs(h.x - a.x) + abs(h.y - a.y) > TWITCH or a.z and h.z and abs(a.z - h.z) > 0.1 then return false end
+    return not b or not k or abs(k.x - b.x) + abs(k.y - b.y) <= NOD
+end
+
+local function keepPlace(d)
+    local h, k = d.seen[1], d.seen[2]
+    d.hips = h and { x = h.x, y = h.y, z = h.z }
+    d.head = k and { x = k.x, y = k.y }
+end
+
 -- Follows a killed body until it lies still.
 local function follow(d)
     if d.corpse then
@@ -182,7 +197,7 @@ local function follow(d)
     end
     d.nextLook = RB.now + (age < 60 and CHECK or 1)
     if Body.isRagdoll(chr) then d.ragdoll = true end
-    if Body.moved(chr, d.seen) then d.movedAt, d.rested = RB.now, nil end
+    if Body.moved(chr, d.seen) and not staysThere(d) then d.movedAt, d.rested = RB.now, nil end
     local x, y, z = placeOf(d)
     local dx, dy = x - d.x, y - d.y
     local way, passed = sqrt(dx * dx + dy * dy), max(0.02, RB.now - (d.lookedAt or RB.now - CHECK))
@@ -203,6 +218,7 @@ local function follow(d)
         Drops.mark(x + RB.bell() * 0.2, y + RB.bell() * 0.2, z, RB.rnd(0.6, 0.9))
     end
     if carried or age < FALL_TIME or still < (low and STILL or SEATED) or not chr:getCurrentSquare() then return age < 600 end
+    if not d.rested then keepPlace(d) end
     rest(d, x, y, z)
     -- the blood takes a moment to find its way out from under the body
     if still >= d.wait then

@@ -382,9 +382,10 @@ local function findHips(chr, m)
     end
 end
 
--- One question for each bone that has stayed where it was. Only what has moved is looked for again, two bones at a time.
+-- One question for each bone that has stayed where it was. Only what has moved is looked for again: two bones at a time while the body flies or slides, all of
+-- them when its hips are still where they were, so that it is known at once when it has stopped.
 local function look(chr, m)
-    local moved, searched = false, 0
+    local moved, searched, most = false, 0, 2
     for i = 1, #WATCHED do
         local bone, k, near = WATCHED[i], m[i], false
         if k then
@@ -393,9 +394,10 @@ local function look(chr, m)
             Body.asked = Body.asked + 1
             near = gauge:DoSwingCollisionBoneCheck(chr, bone, NEAR) == true
         end
+        if near and i == 1 then most = #WATCHED end
         if not near then
             moved = true
-            if searched < 2 then
+            if searched < most then
                 searched = searched + 1
                 if i == 1 then findHips(chr, m) else find(chr, bone, m[1].x, m[1].y, 1.3, 8) end
                 keep(m, i, px[bone], py[bone])
