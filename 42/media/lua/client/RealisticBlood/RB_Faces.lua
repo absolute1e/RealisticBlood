@@ -235,10 +235,13 @@ local function build(m)
         local r = c.run
         if not r.gone and (not r.run or r.len * 192 >= c.at - 0.01) then
             local sx, top, half = across(r), height(r, r.z), thickOf(r) * 0.4
+            local whole, tiles = pieces.whole, pieces.tiles
             pieces = Shapes.without(pieces, sx - half, sx + half, top, top + lengthOf(r))
+            if whole then pieces.whole, pieces.tiles = Shapes.without(whole, sx - half, sx + half, top, top + lengthOf(r)), tiles end
         end
     end
     for i = 1, #pieces do pieces[i].mark = m end
+    for i = 1, pieces.whole and #pieces.whole or 0 do pieces.whole[i].mark = m end
     return pieces
 end
 

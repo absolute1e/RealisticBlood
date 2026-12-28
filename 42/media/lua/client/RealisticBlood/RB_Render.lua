@@ -132,6 +132,18 @@ end
 -- While blood on a wall is added: its side, and whether it is on the glass of a window. See wallGone.
 local side, glass = nil, false
 
+-- True if the parts of a mark on neighbouring tiles of a wall can be drawn as one picture.
+local ALIKE = 0.08
+local function fits(pieces, player, level)
+    local tiles = pieces.tiles
+    local a = RB.light(tiles[1], player)
+    for i = 1, #tiles do
+        local b = RB.light(tiles[i], player)
+        if not b.seen or abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b) > ALIKE or tiles[i].z < level and covered(tiles[i], level) then return false end
+    end
+    return true
+end
+
 -- Adds the pieces of a mark with one frame of a sheet. cell: number of the frame's cell in the sheet.
 local function put(layer, sheet, cell, pieces, r, g, b, a, player)
     local texture = Shapes.texture(sheet)
@@ -144,6 +156,13 @@ local function put(layer, sheet, cell, pieces, r, g, b, a, player)
     local across, du, dv = sheet.across, sheet.du, sheet.dv
     local u, v = (cell % across) * du, floor(cell / across) * dv
     local n = list.n
+    local parts = nil
+    if side and pieces.whole and fits(pieces, player, target.level) then
+        parts, pieces = pieces, pieces.whole
+        if target ~= live then
+            for i = 1, #parts.tiles do noteTile(target, parts.tiles[i], RB.light(parts.tiles[i], player)) end
+        end
+    end
     for i = 1, #pieces do
         local p = pieces[i]
         local light = RB.light(p.tile, player)
@@ -156,6 +175,7 @@ local function put(layer, sheet, cell, pieces, r, g, b, a, player)
                 list[n] = e
             end
             e.t, e.p, e.light, e.side, e.glass, e.late = texture, p, light, side and (p.axis or side), glass, p.late
+            e.parts, e.first, e.u, e.v, e.du, e.dv = parts, i == 1, u, v, du, dv
             e.r0, e.g0, e.b0, e.a = r, g, b, a
             if p.late then target.late = true end
             if layer >= FLOOR then e.r, e.g, e.b = r * light.fr, g * light.fg, b * light.fb else e.r, e.g, e.b = r * light.r, g * light.g, b * light.b end
@@ -216,8 +236,26 @@ local function drawAll(list, late)
     for i = 1, count do
         local e = list[i]
         local p = e.p
+        local parts, gone = e.parts, 0
+        if parts then
+            for k = 1, #parts.tiles do
+                if wallGone(parts.tiles[k], e.side, e.glass, p) then gone = gone + 1 end
+            end
+            if gone > 0 and gone < #parts.tiles and e.first then
+                -- a part of the wall is cut away: tile by tile
+                for k = 1, #parts do
+                    local q = parts[k]
+                    if not wallGone(q.tile, e.side, e.glass, q) then
+                        drawn = drawn + 1
+                        anchor:render(carrier, q.x, q.y, q.z, north, 0, 0, clear, false)
+                        renderer:renderPoly(e.t, q.x1 + sx, q.y1 + sy, q.x2 + sx, q.y2 + sy, q.x3 + sx, q.y3 + sy, q.x4 + sx, q.y4 + sy, e.r, e.g, e.b, e.a,
+                            e.u + q.u1 * e.du, e.v + q.v1 * e.dv, e.u + q.u2 * e.du, e.v + q.v2 * e.dv, e.u + q.u3 * e.du, e.v + q.v3 * e.dv, e.u + q.u4 * e.du, e.v + q.v4 * e.dv)
+                    end
+                end
+            end
+        end
         local x1, y1, x3, y3 = p.x1 + sx, p.y1 + sy, p.x3 + sx, p.y3 + sy
-        if (e.late == true) == (late == true) and not (e.side and wallGone(p.tile, e.side, e.glass, p)) and (x1 > -40 or x3 > -40) and (x1 < right or x3 < right) and (y1 > -40 or y3 > -40) and (y1 < low or y3 < low) then
+        if (e.late == true) == (late == true) and gone == 0 and not (e.side and not parts and wallGone(p.tile, e.side, e.glass, p)) and (x1 > -40 or x3 > -40) and (x1 < right or x3 < right) and (y1 > -40 or y3 > -40) and (y1 < low or y3 < low) then
             drawn = drawn + 1
             anchor:render(carrier, p.x, p.y, p.z, north, 0, 0, clear, false)
             renderer:renderPoly(e.t, x1, y1, p.x2 + sx, p.y2 + sy, x3, y3, p.x4 + sx, p.y4 + sy,
@@ -321,6 +359,8 @@ end
 
 ---------------------------------------------------------------- walls and sides of things
 
+local BOTH = { wall = { sheets.wall_in, sheets.wall_out }, spot = { sheets.spot_in, sheets.spot_out }, speck = { sheets.speck_in, sheets.speck_out }, run = { sheets.tall, sheets.run_out } }
+
 local function drawFace(m, pi)
     local stage = RB.stage(m)
     if stage == false then Store.remove(m) end
@@ -333,6 +373,13 @@ local function drawFace(m, pi)
     local colours = RB.COLOURS.hard
     local sheet, look = sheets[m.kind], m.look
     local layer = m.small and FACE_SMALL or FACE
+    -- the fresh and the dry layer in one picture, with the strength it has inside or outside
+    local both = BOTH[m.kind]
+    both = both and both[m.alpha < 1 and 2 or 1]
+    if both and stage.fresh and (m.kind ~= "run" or stage.dry >= 1) then
+        local frame = floor(stage.fresh + 0.5)
+        if frame < LAST or not m.small then return put(layer, both, look + frame * both.count, pieces, 1, 1, 1, (1 - wash) * (m.kind == "run" and both == sheets.tall and m.alpha or 1), pi) end
+    end
     if stage.dry > 0 then
         if m.small then putFrame(layer, sheet, look, stage.eaten, LAST, pieces, colours.drysmall, alpha * stage.dry * 0.92, pi, true)
         else put(layer, sheet, look + LAST * sheet.count, pieces, colours.dry[1], colours.dry[2], colours.dry[3], alpha * stage.dry, pi) end
@@ -489,6 +536,10 @@ local function relight(c, set, pi)
         for k = 1, list.n do
             local e = list[k]
             local light = e.light
+            if i < FLOOR and e.parts and not fits(e.parts, pi, set.level) then
+                set.nextAt = 0
+                return
+            end
             if i >= FLOOR then e.r, e.g, e.b = e.r0 * light.fr, e.g0 * light.fg, e.b0 * light.fb else e.r, e.g, e.b = e.r0 * light.r, e.g0 * light.g, e.b0 * light.b end
         end
     end

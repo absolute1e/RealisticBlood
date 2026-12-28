@@ -26,6 +26,11 @@ Shapes.sheets = {
     wall = sheet("wall", 2048, 2048, 128, 128, 12),     -- dark middle, pale halo, blots and dots
     run = sheet("run", 256, 2048, 32, 128, 8),          -- short runs, those of test G
     tall = sheet("tall", 256, 2048, 32, 128, 8),        -- the same for long runs, in the colours of blood, made by tools/tall.py
+    -- the fresh and the dry layer in one, for walls inside and outside: tools/faces.py
+    wall_in = sheet("wall_in", 2048, 2048, 128, 128, 12), wall_out = sheet("wall_out", 2048, 2048, 128, 128, 12),
+    spot_in = sheet("spot_in", 1024, 2048, 64, 64, 24), spot_out = sheet("spot_out", 1024, 2048, 64, 64, 24),
+    speck_in = sheet("speck_in", 2048, 2048, 128, 128, 12), speck_out = sheet("speck_out", 2048, 2048, 128, 128, 12),
+    run_out = sheet("run_out", 256, 2048, 32, 128, 8),
     mist = sheet("mist", 1024, 2048, 128, 128, 8),
     thread = sheet("thread", 512, 512, 64, 32, 8),
     long = sheet("long", 1024, 1024, 128, 64, 8),
@@ -479,6 +484,21 @@ function Shapes.onWall(tile, axis, x, y, z, along, across, angle, flip, m)
     local low, high = nearest(shape, 1, 0)
     local start = axis == 1 and tile.y or tile.x
     local wall = axis == 1 and x or y
+    -- Where the wall is plain and straight, the parts on neighbouring tiles make one picture as well: `whole`. It is drawn as long as those tiles have the same light and none of
+    -- them is cut away (RB_Render).
+    local tiles, highest = {}, nil
+    for number = floor(low) - start, floor(high) - start do
+        local w = tiles and partOf(tile, axis, wall, number)
+        if w and w.axis == axis and w.sign == 1 and w.shift == 0 and not w.outer and not w.edge.hole and (highest or w.edge.top) == w.edge.top then
+            tiles[#tiles + 1], highest = w.tile, w.edge.top
+        else tiles = nil end
+    end
+    if tiles and #tiles > 1 then
+        local whole = {}
+        plane, sign, shift = wall, 1, 0
+        addPart(whole, tile, axis, floor(low), floor(high) + 1, tile.z, tile.z + min(0.97, highest), ON_WALL, false, nil)
+        list.whole, list.tiles = whole, tiles
+    end
     for number = floor(low) - start, floor(high) - start do
         -- blood lies a little in front of the wall: at an outer corner both sides reach that much further, or the edge between them stays clean
         local over0, over1 = 0, 0
