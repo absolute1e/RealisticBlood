@@ -168,7 +168,9 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True,prob
             if l[3]=='glass': rgb[q]=rgb[q]*.55+np.array((120,135,140))*.45
             Z[v]=np.maximum(Z,d+WINDOW_NEAR)[v]
     for l in L:
-        if l[0]=='O': things(False); windows()
+        if l[0]=='O':
+            things(False); windows()
+            if probe is not None: probe['blood'][:]=0      # only what flies
         if l[0]=='Z':
             # the depth of a thing, without its colours
             x1,y1,x3,y3,u1,v1,u3,v3,d,cut=map(float,l[2:]); X0,X1=max(0,int((x1-cx)*k+W/2)-1),min(W,int((x3-cx)*k+W/2)+2); Y0,Y1=max(0,int((y1-cy)*k+H/2)-1),min(H,int((y3-cy)*k+H/2)+2)

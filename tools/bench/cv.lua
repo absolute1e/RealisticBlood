@@ -246,28 +246,28 @@ local function T(name,o) o=o or {} o.name=name o.pic=PICS[name] assert(o.pic,nam
 local function put(x,y,name,o) thing(x,y,0,T(name,o)) end
 local function at(d,x,y,kind,name,o) o=T(name,o) o.x=x o.y=y local e={thing=o} for a,b in pairs(KINDS[kind] or {}) do e[a]=b end local key=d..x..","..y..",0" World.edges[key]=World.edges[key] or {} table.insert(World.edges[key],e) World.edges[key].kind="thing" if not o.writes then World.translucent[name]=o.marked~=false or nil end end
 -- where the zombie stands behind it and in front of it, and the way of the shot
-local MID={98.95,100.15,101,102.2,1,-1} local WALL={99.5,99.3,99.6,100.9,1,0}
+local MID={99.3,99.75,101.05,101.8,1,-1} local LOW={99.3,99.75,101.05,101.8,1,-1,"ShotLegL"} local WALL={99.8,99.45,99.8,100.75,1,0}
 SCENES={
  {"tower",function() for _,q in ipairs(TOWER) do thing(98+q[1],98+q[2],q[3],T(q[4])) end end,{84.9,86.1,103.6,104.8,1,-1}},
  {"pole",function() put(100,100,"lighting_outdoor_01_16") end,MID},
  {"lamp",function() put(100,100,"lighting_outdoor_01_2") end,MID},
  {"tree",function() put(100,100,"e_americanholly_1_3",{class="IsoTree",writes=true}) end,MID},
- {"bush",function() put(100,100,"vegetation_foliage_01_8",{wind=true,marked=false,flags={attachedFloor=true}}) end,MID},
- {"hedge",function() put(100,100,"vegetation_ornamental_01_0") end,MID},
+ {"bush",function() put(100,100,"vegetation_foliage_01_8",{wind=true,marked=false,flags={attachedFloor=true}}) end,LOW},
+ {"hedge",function() put(100,100,"vegetation_ornamental_01_0") end,LOW},
  {"mesh",function() for x=98,102 do at("N",x,100,"mesh","fencing_01_57") end end,WALL},
  {"window",function() for x=98,102 do if x~=100 then at("N",x,100,"wood","walls_exterior_house_01_1",{writes=true}) end end at("N",100,100,"frame","walls_exterior_house_01_9",{writes=true}) at("N",100,100,"glass","fixtures_windows_01_1",{marked=false}) end,WALL},
  {"door",function() for x=98,102 do if x~=100 then at("N",x,100,"wood","walls_exterior_house_01_1",{writes=true}) end end at("N",100,100,"","walls_exterior_house_01_11",{writes=true}) at("N",100,100,"doorOpen","fixtures_doors_01_19",{how="opened",marked=false}) World.edges["N100,100,0"][2].flags={doorTrans=true} end,{99.5,100.3,100.5,100.3,0,1}},
  {"curtain",function() for x=98,102 do if x~=100 then at("N",x,100,"wood","walls_exterior_house_01_1",{writes=true}) end end at("N",100,100,"frame","walls_exterior_house_01_9",{writes=true}) put(100,100,"fixtures_windows_curtains_01_10",{type="curtainN",how="north"}) end,WALL},
- {"table",function() put(100,100,"furniture_tables_high_01_16",{top=30,flags={solidtrans=true}}) end,MID},
- {"fridge",function() put(100,100,"appliances_refrigeration_01_0",{top=60,flags={solidtrans=true}}) end,MID},
- {"car",function() for x=99,101 do for y=100,101 do World.tables[x..","..y..",0"]=58 end end end,{98.9,100.1,101.4,103.6,1,-1}},
- {"stairs",function() for i=0,2 do put(100,100-i,"fixtures_stairs_01_"..(8+i),{type=({"stairsBN","stairsMN","stairsTN"})[i+1],how="stairsN"}) World.things["100,"..(100-i)..",0"][1].top=0 World.stairs["100,"..(100-i)..",0"]=true end end,{98.5,99.8,101.4,100.9,1,-1}},
+ {"table",function() put(100,100,"furniture_tables_high_01_16",{top=30,flags={solidtrans=true}}) end,LOW},
+ {"fridge",function() put(100,100,"appliances_refrigeration_01_0",{top=60,flags={solidtrans=true}}) end,LOW},
+ {"car",function() for x=99,101 do for y=100,101 do World.tables[x..","..y..",0"]=58 end end end,{99.0,99.6,101.0,102.9,1,-1,"ShotLegL"}},
+ {"stairs",function() for i=0,2 do put(100,100-i,"fixtures_stairs_01_"..(8+i),{type=({"stairsBN","stairsMN","stairsTN"})[i+1],how="stairsN",rise=i*32}) World.things["100,"..(100-i)..",0"][1].top=0 World.stairs["100,"..(100-i)..",0"]=true end end,{98.9,99.2,101.3,101.2,1,-1,"ShotBelly"}},
  {"faded",function() for x=98,102 do put(x,100,"walls_exterior_house_01_1",{alpha=.2,marked=false,how="north"}) end end,WALL},
 }
 for _,s in ipairs(SCENES) do for side=1,2 do local n=s[1] local worst,quads=0,0
   seed(40+side) clear() World.defaultMat="Concrete" R.now=R.now+5 s[2]() run(.3)
   local x,y=s[3][side*2-1],s[3][side*2] local z=newChr("IsoZombie",x,y,2.3) z.pose="stands" table.insert(Actors,z) Player.x=x-s[3][5]*1.2 Player.y=y-s[3][6]*1.2
-  fire("OnWeaponHitCharacter",Player,z,gun,1)
+  z.reaction=s[3][7] or "ShotHeadFwd" fire("OnWeaponHitCharacter",Player,z,gun,1)
   for f=1,26 do fire("OnTick") calls=0 Depths=0 fire("RenderOpaqueObjectsInWorld",0,1,1,0) fire("OnPostRender") if Depths>worst then worst=Depths end quads=math.max(quads,calls) if f==5 or f==11 or f==20 then snap("shots/cv_"..tag.."_"..n.."_"..(side==1 and "b" or "f").."_"..f..".txt") end end
   if not old then ok(n..(side==1 and " behind" or " in front"),(worst>0)==(side==1 and not (n=="tree" or n=="car" or n=="faded")) or side==2 and worst<=40,"cells of depth",worst,"calls with them",quads) end
 end end

@@ -1,4 +1,4 @@
-# Pictures of cv.lua. cv.py check: how much flying blood lies on the picture of each thing, test M and now. cv.py draw OUT.png AGE: one row for behind, one for in front, now; cv.py old OUT.png AGE: the same of test M.
+# Pictures of cv.lua. cv.py check: how much flying blood lies on the picture of each thing, test M and now. cv.py draw OUT.png AGE: behind it in test M, behind it now, in front of it now.
 # Needs the sprites in tools/portable/things (Grab.java).
 import sys,os
 from concurrent.futures import ProcessPoolExecutor
@@ -9,10 +9,10 @@ NAMES=['tower','pole','lamp','tree','bush','hedge','mesh','window','door','curta
 RU=dict(tower='радиовышка',pole='столб',lamp='фонарь',tree='дерево',bush='куст',hedge='живая изгородь',mesh='сетка',window='окно',door='открытая дверь',curtain='штора',table='стол',fridge='холодильник',car='машина (схема)',stairs='лестница',faded='стена, прозрачная у игрока')
 AGES=(5,11,20)
 def centre(n,s):
-    if n=='tower': return (85.0,84.6) if s=='b' else (104,103.6)
-    if n in('mesh','window','curtain','faded'): return (99.6,99.0) if s=='b' else (99.8,99.6)
-    if n=='door': return (98.6,99.4) if s=='b' else (99.4,99.8)
-    return (99.1,99.1) if s=='b' else (101,101)
+    if n=='tower': return (85.0,84.6) if s=='b' else (103.6,103.2)
+    if n in('mesh','window','curtain','faded'): return (99.3,98.3) if s=='b' else (99.6,99.0)
+    if n=='door': return (98.6,99.2) if s=='b' else (99.4,99.6)
+    low=n in('bush','hedge','table','fridge','car','stairs'); return ((99.4,99.4) if low else (98.6,98.6)) if s=='b' else (100.6,100.6)
 def one(a):
     tag,n,s,age=a; pr={}; f='shots/cv_%s_%s_%s_%d.txt'%(tag,n,s,age); size=(300,300)
     im=comp4.render(f,size=size,scale=1.0,center=centre(n,s),probe=pr); q=pr['blood']>.25; return a,(int((q&pr['thing']).sum()),int(q.sum())),im
@@ -27,10 +27,10 @@ if __name__=='__main__':
             bad+=not good; print('ok  ' if good else 'FAIL',n.ljust(8),'behind: blood on it',a,'->',b,'| beside it and in the gaps',S('M',n,'b',1)-a,'->',S('N',n,'b',1)-b,'| in front: on it',c,'->',d)
         print('bad',bad)
     else:
-        age=int(sys.argv[3]); tag='N' if what=='draw' else 'M'; f=ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf',15); W=250; H=270; per=5; rows=(len(NAMES)+per-1)//per
-        o=Image.new('RGB',(per*(W+4),rows*(2*H+34)),(20,20,20)); d=ImageDraw.Draw(o)
-        with ProcessPoolExecutor(8) as ex: ims={a[1:3]:i for a,_,i in ex.map(one,[(tag,n,s,age) for n in NAMES for s in 'bf'])}
+        age=int(sys.argv[2+1]); f=ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf',15); W=250; H=236; per=5; rows=(len(NAMES)+per-1)//per
+        o=Image.new('RGB',(per*(W+6),rows*(3*(H+3)+36)),(20,20,20)); d=ImageDraw.Draw(o); three=(('M','b','за: было, test M'),('N','b','за: стало'),('N','f','перед: стало'))
+        with ProcessPoolExecutor(8) as ex: ims={a[:3]:i for a,_,i in ex.map(one,[(t,n,s,age) for n in NAMES for t,s,_ in three])}
         for i,n in enumerate(NAMES):
-            x=i%per*(W+4); y=i//per*(2*H+34); d.text((x+6,y+6),RU[n],fill=(255,232,90),font=f)
-            for k,s in enumerate('bf'): im=ims[n,s].crop((25,15,25+W,15+H-4)); o.paste(im,(x,y+28+k*H)); d.text((x+6,y+30+k*H),'за' if s=='b' else 'перед',fill=(255,255,255),font=f,stroke_width=2,stroke_fill=(0,0,0))
+            x=i%per*(W+6); y=i//per*(3*(H+3)+36); d.text((x+6,y+8),RU[n],fill=(255,232,90),font=f)
+            for k,(t,s,w) in enumerate(three): im=ims[t,n,s].crop((25,32,25+W,32+H)); o.paste(im,(x,y+30+k*(H+3))); d.text((x+6,y+33+k*(H+3)),w,fill=(255,255,255),font=f,stroke_width=2,stroke_fill=(0,0,0))
         o.save(sys.argv[2])

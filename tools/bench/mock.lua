@@ -185,7 +185,7 @@ function getSpecificPlayer(i) return i==0 and Player or nil end
 FPS=60 function getAverageFPS() return FPS end
 function getCPUTime() return 2 end function getGPUTime() return 3 end UIFont={Small=1} function getTextManager() return {DrawString=function() end} end
 function getNumActivePlayers() return 1 end
-function weapon(cat,dmg,ranged,falloff) return {class='HandWeapon',splat=true,isSplatBloodOnNoDeath=function(s) return s.splat end,setSplatBloodOnNoDeath=function(s,v) s.splat=v end,getFullType=function() return 'Base.'..(ranged and (falloff and 'Shotgun' or 'Pistol') or cat) end,getProjectileCount=function() return falloff and 9 or 1 end,isRanged=function() return ranged==true end,isRangeFalloff=function() return falloff==true end,
+function weapon(cat,dmg,ranged,falloff) return {class='HandWeapon',splat=true,isSplatBloodOnNoDeath=function(s) return s.splat end,setSplatBloodOnNoDeath=function(s,v) s.splat=v end,getFullType=function() return 'Base.'..(ranged and (falloff and 'Shotgun' or 'Pistol') or cat) end,getProjectileCount=function() return falloff and 9 or 1 end,isRanged=function() return ranged==true end,isRequiresEquippedBothHands=function(s) return s.both==true end,isRangeFalloff=function() return falloff==true end,
  getProjectileCount=function() return falloff and 9 or 1 end,getMaxDamage=function() return dmg end,isOfWeaponCategory=function(_,c) assert(c) return c==cat end} end
 -- drawing
 Draws=0 Record=false
@@ -227,7 +227,7 @@ function snap(name)
  for kk,q in pairs(squares) do if q.fo then for n,i in ipairs(q.fo.at) do local t=i.spr.tex local L=q:getLightInfo(0) if i.alpha>0 then emit("X",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,1,1,1,i.alpha,LIGHT[1],LIGHT[2],LIGHT[3],i.spr:getProperties():has('FloorOverlay') and 0 or 1,t.w/t.r[3]) end end end end
  if World.tufts then for kk,q in pairs(squares) do if World.tufts(q.x,q.y) and q.z==0 then emit("U",q.x,q.y) end end end
  for kk,n in pairs(World.rugs) do local x,y,z=string.match(kk,'^(%d+),(%d+),(%d+)') emit("J",n,x,y,z) local q=squares[kk] if q and q.ro then for _,i in ipairs(q.ro.at) do local t=i.spr.tex if i.alpha>0 then emit("I",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,1,1,1,i.alpha,1,1,1,i.spr:getProperties():has('FloorOverlay') and 0 or 1,t.w/t.r[3]) end end end end
- for kk,list in pairs(World.things) do local x,y,z=string.match(kk,'^(%d+),(%d+),(%d+)') for _,t in ipairs(list) do emit("H",t.name,x,y,z,t.how or "middle",t.alpha or 1,t.writes and 1 or 0,t.top or 0,t.pic[3],t.pic[4]) end end
+ for kk,list in pairs(World.things) do local x,y,z=string.match(kk,'^(%d+),(%d+),(%d+)') for _,t in ipairs(list) do emit("H",t.name,x,y,z,t.how or "middle",t.alpha or 1,t.writes and 1 or 0,t.rise or t.top or 0,t.pic[3],t.pic[4]) end end
  for _,l in pairs(World.edges) do for _,e in ipairs(l) do local t=e.thing if t then emit("H",t.name,t.x,t.y,t.z or 0,t.how or "north",t.alpha or 1,t.writes and 1 or 0,0,t.pic[3],t.pic[4]) end end end emit("G") fire("RenderOpaqueObjectsInWorld",0,1,1,0) emit("O") fire("OnPostRender") Record=false openOut("/dev/null") end
 function die(z,delay,front) if not z.dead then z.dead=true fire("OnZombieDead",z) end run(delay or 1) z.floor=true run(0.5)
  local b=newChr("body",z.x+(z.shiftX or 0),z.y,z.angle+(z.turn or 0)) b.pose=z.pose b.z=z.z b.front=front b.fake=z.fake b.md={} for k2,v in pairs(z:getModData()) do b.md[k2]=v end z.gone=true

@@ -1,0 +1,10 @@
+-- Fifteen puddles at once, killed by one explosion or shot one after the other: calls, time of the mod and pictures of chunks made anew, second by second. For two versions.
+local R=RealisticBlood setTick(1/60) local calls=0 local real=Renderer.renderPoly Renderer.renderPoly=function(...) calls=calls+1 return real(...) end
+local gun=weapon("none",1.4,true,true) gun.both=true
+for _,mode in ipairs({"warm up","explosion","shotgun"}) do seed(991) clear() World.defaultMat="Concrete" run(.2) local Z={} for i=1,15 do local a=i*2.4 local r=1.4+i*.3 local z=newChr("IsoZombie",100.5+math.cos(a)*r,100.5+math.sin(a)*r,i) z.pose="stands" table.insert(Actors,z) Z[i]=z end
+ if mode=="explosion" then fire("OnThrowableExplode",{getExplosionRange=function() return 7 end},getCell():getGridSquare(100,100,0)) end
+ for i,z in ipairs(Z) do if mode~="explosion" then Player.x=100.5 Player.y=100.5 z.reaction="ShotChest" fire("OnWeaponHitCharacter",Player,z,gun,1) end z.dead=true fire("OnZombieDead",z) end run(.6) for i,z in ipairs(Z) do z.floor=true z.pose="back" end run(.3)
+ for i,z in ipairs(Z) do local b=newChr("body",z.x,z.y,z.angle) b.pose="back" b.md=z:getModData() z.gone=true table.insert(Actors,b) fire("OnDeadBodySpawn",b) end
+ local line,sum,n,all={},0,0,{} Redraws=0 local peak=0 local redraw0,rmax=0,0
+ for s=1,60 do local c0=0 for i=1,60 do local t=nanos() fire("OnTick") calls=0 fire("RenderOpaqueObjectsInWorld",0,1,1,0) t=(nanos()-t)/1e6 sum=sum+t n=n+1 all[#all+1]=t c0=math.max(c0,calls) end peak=math.max(peak,c0) rmax=math.max(rmax,Redraws-redraw0) redraw0=Redraws if s<=8 or s%10==0 then line[#line+1]=s.."s:"..c0 end end table.sort(all)
+ if mode~="warm up" then print(mode,"puddles",#ALL("p"),"| calls at most",peak,"|",table.concat(line," ")) print("","time mean",string.format("%.2f, 99%% %.2f, most %.2f ms",sum/n,all[math.floor(#all*.99)],all[#all]),"| chunks anew in 60 s",Redraws,"most in a second",rmax) end end

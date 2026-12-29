@@ -1,0 +1,13 @@
+-- Pictures for pw.py: puddles by the wound 5, 20, 60 and 150 seconds after they began. The same body, shape and size each time, only the time differs.
+local R=RealisticBlood setTick(1/30) local W=function(c,r,s,h) local w=weapon(c,1.4,r,s) w.both=h return w end
+local crush=false local chance=R.chance R.chance=function(p) if math.abs(p-.2)<1e-9 or math.abs(p-.7)<1e-9 then return crush end if math.abs(p-.3)<1e-9 then return true end return chance(p) end
+local function by(w,re,neck) return function(z) z.reaction=re or "" fire("OnWeaponHitCharacter",Player,z,w,1) end end
+local function boom(d) return function(z) fire("OnThrowableExplode",{getExplosionRange=function() return 7 end},getCell():getGridSquare(math.floor(z.x-d),math.floor(z.y),0)) end end
+local L={{"blastnear",boom(1)},{"blastfar",boom(5)},{"neck",by(W("long"))},{"shotgun",by(W("none",true,true,true),"ShotChest")},{"rifle",by(W("none",true,false,true),"ShotChest")},{"axe",by(W("axe"))},{"pistol",by(W("none",true),"ShotChest")},{"knife",by(W("small"))},
+ {"skull",function(z) crush=true by(W("blunt"))(z) crush=false end},{"stomp",function(z) z.floor=true z.hitHead=1 Player.shove=true Player.aimFloor=true by(W("unarmed"))(z) Player.shove=false Player.aimFloor=false end},{"car",function(z) Player.vehicle={getCurrentSpeedKmHour=function() return 40 end,getX=function() return z.x-2 end,getY=function() return z.y end} end},{"fall",function(z) z.fell=true end}}
+for _,c in ipairs(L) do for try=1,60 do seed(try*104729*31+7) for i=1,5 do R.rnd(0,1) end clear() World.defaultMat="Concrete" run(.1) local z=newChr("IsoZombie",100.5,100.5,.4) z.pose="stands" table.insert(Actors,z) Player.x=99 Player.y=100.5
+ local start=R.Pools.start R.Pools.start=function(body,x,y,zz,size,delay,time) seed(4242) for i=1,5 do R.rnd(0,1) end return start(body,x,y,zz,size,delay,time) end
+ c[2](z) die(z,.05) Player.vehicle=nil run(3) R.Pools.start=start local p=ALL("p")[1]
+ if p and (p.scale>.9 or c[1]=="knife" and p.scale>.7) and (c[1]~="neck" or p.grow<35) then R.Store.each(false,function(m) R.Store.remove(m) end) print("ok  ",c[1],string.format("%.0f s, size %.2f",p.grow,p.scale))
+  for _,t in ipairs({5,20,60,150}) do while R.now<p.born+t do fire("OnTick") if ZombRand(3)==0 then fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end settle() snap("shots/pw_"..c[1].."_"..t..".txt") end emitTimes=(emitTimes or "")..c[1].." "..string.format("%.0f",p.grow).."\n" break end end end
+openOut("shots/pw_times.txt") emit(emitTimes) openOut("/dev/null")

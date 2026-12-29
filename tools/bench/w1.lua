@@ -1,4 +1,4 @@
-local R=RealisticBlood setTick(1/60) local function ok(n,c,...) print((c and "ok   " or "FAIL ")..n,...) end local W=weapon("none",2,true,true) local function fr(n) for i=1,n do fire("OnTick") fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end
+RealisticBlood.growSpeed=function() return 15 end local R=RealisticBlood setTick(1/60) local function ok(n,c,...) print((c and "ok   " or "FAIL ")..n,...) end local W=weapon("none",2,true,true) local function fr(n) for i=1,n do fire("OnTick") fire("RenderOpaqueObjectsInWorld",0,1,1,0) end end
 local function hanging() local n,a=0,0 for x=88,112 do for y=88,112 do local q=getCell():getGridSquare(x,y,0) if q.fo then n=n+#q.fo.at end end end return n end
 seed(5) clear() run(.2) for k=0,3 do local z=newChr("IsoZombie",102.5+k%2*2,102.5+math.floor(k/2)*2.5,k) table.insert(Actors,z) z.reaction="ShotHeadFwd" Player.x=z.x+2 Player.y=z.y for i=1,7 do fire("OnWeaponHitCharacter",Player,z,W,1) end fr(60) die(z,.05) end fr(600)
 local n0,c0=hanging(),R.Floor.count ok("what hangs is what the mod counts",n0==c0,n0,c0)

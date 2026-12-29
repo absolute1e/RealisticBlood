@@ -5,6 +5,7 @@
 # still drawn the usual way takes them from there: both always look the same.
 # Usage: turned.py FOLDER_WITH_SHEETS OUT_FOLDER LUA_FILE
 import numpy as np, sys, os, math
+from concurrent.futures import ProcessPoolExecutor
 from PIL import Image
 SRC,OUT,LUA=sys.argv[1:4]
 # kind: sheet, cell size, cells in a row, shapes, frames (their cells), sizes (half length, half width in tiles), directions
@@ -32,8 +33,8 @@ KINDS={
 W2,H2=.58,.3635
 for look,n,sheets in(('pool',12,4),('rag',9,3),('soft',9,3)):
     KINDS[look]=dict(sheet=None,cw=128,ch=80,row=8,shapes=range(n),cells=[lambda s,f=f:(s%3)*30+f for f in(14,17,20,23,26,28,29)],cols=['wet']*5+['dry','shine'],sizes=[(W2*.72,H2*.72),(W2*.95,H2*.95)],dirs=8,look=look,grounds=(('hard',) if look=='pool' else ('soft',)))
-    # puddles that stopped growing half way, because the body was taken away: the outline they had then, fresh and dry (RB_Pools: CUTS)
-    for f in(6,10): KINDS['%s_%d'%(look,f)]=dict(KINDS[look],cells=[lambda s,f=f:(s%3)*30+f]*2,cols=['wet','dry'])
+    # puddles on their way: they grow through these outlines (Floor.grow), and one whose body was taken away keeps the one it had then, fresh and dry (RB_Pools: CUTS)
+    for f in(2,4,6,8,10,12): KINDS['%s_%d'%(look,f)]=dict(KINDS[look],cells=[lambda s,f=f:(s%3)*30+f]*2,cols=['wet','dry'])
 cache={}
 def cell(k,s,c):
     n=KINDS[k]['sheet'] or '%s_%d'%(KINDS[k]['look'],s//3)
@@ -73,46 +74,51 @@ def sharp(img,al,ac,ang,steep=None):
     if steep:
         a=t[...,3]; top=max(1,np.percentile(a[a>2],99.5)) if (a>2).any() else 1; b=np.where(a>top*.98,a,top*np.clip((a/top-.5)*steep+.5,0,1)); t[...,:3]=t[...,:3]/np.maximum(a,1)[...,None]*b[...,None]; t[...,3]=b
     a=t[...,3:]; return np.dstack([np.where(a>1,t[...,:3]*255/np.maximum(a,1),0),a]),x0,y0
-items=[]
-turnedcells={}
-for k,d in KINDS.items():
-  for g in d['grounds']:
-    for si,(al,ac) in enumerate(d['sizes']):
-        for s in d['shapes']:
-            for a in range(d['dirs']):
-                ang=a*2*math.pi/d['dirs']; fr=[]
-                for c in d['cells']:
-                    key=(k,si,s,a,c(s))
-                    if key not in turnedcells: turnedcells[key]=turn(cell(k,s,c(s)),al,ac,ang) if d['sheet'] else sharp(cell(k,s,c(s)),al,ac,ang,STEEP if d['look']=='pool' and c(s)%30!=29 else None)
-                    fr.append(turnedcells[key])
-                tint=[np.array((COLOURS[g] if c in COLOURS[g] else COLOURS['all'])[c]) for c in d['cols']]
-                # cut the empty border, the same for all frames
-                m=np.max([f[0][...,3] for f in fr],0)>2; ys=np.where(m.any(1))[0]; xs=np.where(m.any(0))[0]
-                if not len(ys): ys=xs=np.array([0,1])
-                y0,y1,x0,x1=ys[0],ys[-1]+1,xs[0],xs[-1]+1
-                items.append((k,si,s-d['shapes'][0],a,[np.dstack([f[0][y0:y1,x0:x1,:3]*t,f[0][y0:y1,x0:x1,3:]]) for f,t in zip(fr,tint)],int(fr[0][1]+x0),int(fr[0][2]+y0)))
-SZ=2048; sheets=[]; order=sorted(range(len(items)),key=lambda i:-items[i][4][0].shape[0]); cur=None; place={}
-for i in order:
-    fr=items[i][4]; h,w=fr[0].shape[:2]; tw=(w+1)*len(fr)
-    if cur is None or cur['x']+tw>SZ:
-        if cur is not None: cur['y']+=cur['h']+1; cur['x']=0; cur['h']=h
-        if cur is None or cur['y']+h>SZ: cur=dict(img=np.zeros((SZ,SZ,4),np.uint8),x=0,y=0,h=h); sheets.append(cur)
-    for j,f in enumerate(fr): al_=np.round(f[...,3:]/3)*3; cur['img'][cur['y']:cur['y']+h,cur['x']+j*(w+1):cur['x']+j*(w+1)+w]=np.round(np.dstack([f[...,:3]*al_/255,al_]))
-    place[i]=(len(sheets)-1,cur['x'],cur['y'],w,h); cur['x']+=tw; cur['h']=max(cur['h'],h)
-os.makedirs(OUT,exist_ok=True)
-for n,s in enumerate(sheets):
-    # The floor of the game is drawn with colours that are multiplied by their alpha already. It does that itself for its own
-    # tiles when it loads them, but not for the pictures of a mod, so it is done here.
-    out=s['img']
-    p=os.path.join(OUT,'RB_floor_%d.png'%n); Image.fromarray(out).save(p,optimize=True); print(p,os.path.getsize(p)//1024,'KB')
-lines=['-- Made by tools/turned.py: where each turned picture is. Sheet, x, y, width, height of its first frame (the others stand to the','-- right of it, one pixel apart), and its place from the middle of the mark in pixels.','require "RealisticBlood/RB_Core"','',
-  '-- The colours of blood on both kinds of ground, and of the bits of flesh.','RealisticBlood.COLOURS = {']+['    %s = { %s },'%(g,', '.join('%s = { %g, %g, %g }'%((n,)+c) for n,c in v.items())) for g,v in COLOURS.items()]+['}','','RealisticBlood.TURNED = {']
-for k,d in KINDS.items():
-    lines.append('    %s = { grounds = '%k+str(len(d['grounds']))+', shapes = %d, dirs = %d, frames = %d, sizes = { %s }, at = {'%(len(list(d['shapes'])),d['dirs'],len(d['cells']),', '.join('{ %.4f, %.4f }'%s for s in d['sizes'])))
-    row=[]
-    for i,it in enumerate(items):
-        if it[0]==k: row.append('%d,%d,%d,%d,%d,%d,%d'%(place[i]+(it[5],it[6])))
-    for i in range(0,len(row),6): lines.append('        '+', '.join(row[i:i+6])+',')
-    lines.append('    } },')
-lines.append('}'); lines.append('RealisticBlood.TURNED_SHEETS = %d'%len(sheets)); open(LUA,'w').write('\n'.join(lines)+'\n')
-print(len(items),'pictures',len(sheets),'sheets')
+# One picture turned: kind, size, shape, direction, cell.
+def make(key):
+    k,si,s,a,c=key; d=KINDS[k]; al,ac=d['sizes'][si]; ang=a*2*math.pi/d['dirs']
+    return key,turn(cell(k,s,c),al,ac,ang) if d['sheet'] else sharp(cell(k,s,c),al,ac,ang,STEEP if d['look']=='pool' and c%30!=29 else None)
+def main():
+    items=[]
+    keys=dict.fromkeys((k,si,s,a,c(s)) for k,d in KINDS.items() for si in range(len(d['sizes'])) for s in d['shapes'] for a in range(d['dirs']) for c in d['cells'])
+    with ProcessPoolExecutor(8) as ex: turnedcells=dict(ex.map(make,keys,chunksize=40))
+    for k,d in KINDS.items():
+      for g in d['grounds']:
+        for si,(al,ac) in enumerate(d['sizes']):
+            for s in d['shapes']:
+                for a in range(d['dirs']):
+                    ang=a*2*math.pi/d['dirs']; fr=[]
+                    for c in d['cells']:
+                        fr.append(turnedcells[k,si,s,a,c(s)])
+                    tint=[np.array((COLOURS[g] if c in COLOURS[g] else COLOURS['all'])[c]) for c in d['cols']]
+                    # cut the empty border, the same for all frames
+                    m=np.max([f[0][...,3] for f in fr],0)>2; ys=np.where(m.any(1))[0]; xs=np.where(m.any(0))[0]
+                    if not len(ys): ys=xs=np.array([0,1])
+                    y0,y1,x0,x1=ys[0],ys[-1]+1,xs[0],xs[-1]+1
+                    items.append((k,si,s-d['shapes'][0],a,[np.dstack([f[0][y0:y1,x0:x1,:3]*t,f[0][y0:y1,x0:x1,3:]]) for f,t in zip(fr,tint)],int(fr[0][1]+x0),int(fr[0][2]+y0)))
+    SZ=2048; sheets=[]; order=sorted(range(len(items)),key=lambda i:-items[i][4][0].shape[0]); cur=None; place={}
+    for i in order:
+        fr=items[i][4]; h,w=fr[0].shape[:2]; tw=(w+1)*len(fr)
+        if cur is None or cur['x']+tw>SZ:
+            if cur is not None: cur['y']+=cur['h']+1; cur['x']=0; cur['h']=h
+            if cur is None or cur['y']+h>SZ: cur=dict(img=np.zeros((SZ,SZ,4),np.uint8),x=0,y=0,h=h); sheets.append(cur)
+        for j,f in enumerate(fr): al_=np.round(f[...,3:]/3)*3; cur['img'][cur['y']:cur['y']+h,cur['x']+j*(w+1):cur['x']+j*(w+1)+w]=np.round(np.dstack([f[...,:3]*al_/255,al_]))
+        place[i]=(len(sheets)-1,cur['x'],cur['y'],w,h); cur['x']+=tw; cur['h']=max(cur['h'],h)
+    os.makedirs(OUT,exist_ok=True)
+    for n,s in enumerate(sheets):
+        # The floor of the game is drawn with colours that are multiplied by their alpha already. It does that itself for its own
+        # tiles when it loads them, but not for the pictures of a mod, so it is done here.
+        out=s['img']
+        p=os.path.join(OUT,'RB_floor_%d.png'%n); Image.fromarray(out).save(p,optimize=True); print(p,os.path.getsize(p)//1024,'KB')
+    lines=['-- Made by tools/turned.py: where each turned picture is. Sheet, x, y, width, height of its first frame (the others stand to the','-- right of it, one pixel apart), and its place from the middle of the mark in pixels.','require "RealisticBlood/RB_Core"','',
+      '-- The colours of blood on both kinds of ground, and of the bits of flesh.','RealisticBlood.COLOURS = {']+['    %s = { %s },'%(g,', '.join('%s = { %g, %g, %g }'%((n,)+c) for n,c in v.items())) for g,v in COLOURS.items()]+['}','','RealisticBlood.TURNED = {']
+    for k,d in KINDS.items():
+        lines.append('    %s = { grounds = '%k+str(len(d['grounds']))+', shapes = %d, dirs = %d, frames = %d, sizes = { %s }, at = {'%(len(list(d['shapes'])),d['dirs'],len(d['cells']),', '.join('{ %.4f, %.4f }'%s for s in d['sizes'])))
+        row=[]
+        for i,it in enumerate(items):
+            if it[0]==k: row.append('%d,%d,%d,%d,%d,%d,%d'%(place[i]+(it[5],it[6])))
+        for i in range(0,len(row),6): lines.append('        '+', '.join(row[i:i+6])+',')
+        lines.append('    } },')
+    lines.append('}'); lines.append('RealisticBlood.TURNED_SHEETS = %d'%len(sheets)); open(LUA,'w').write('\n'.join(lines)+'\n')
+    print(len(items),'pictures',len(sheets),'sheets')
+if __name__=='__main__': main()

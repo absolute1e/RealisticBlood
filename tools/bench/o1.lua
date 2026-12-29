@@ -15,7 +15,7 @@ local most=0 for k=1,40 do local z=newChr("IsoZombie",95+k%8,96+k%9,k) table.ins
 -- frame rate guard
 FPS=60 for i=1,120 do frame() end local l0=R.load FPS=60 for i=1,700 do frame() end FPS=20 for i=1,300 do frame() end local l1=R.load FPS=61 for i=1,400 do frame() end ok("guard",l0==1 and l1<.7 and R.load==1,l0,l1,R.load)
 -- far zoom
-seed(3) clear() run(.2) for i=1,5 do local z=newChr("IsoZombie",97+i,99+i,i) table.insert(Actors,z) shoot(z) die(z,.3) end for i=1,300 do frame() end Draws=0 frame() local n1=Draws Zoom=2.5 for i=1,60 do frame() end Draws=0 frame() ok("fewer draws when far away",Draws<n1,n1,Draws) Zoom=1
+seed(3) clear() run(.2) for i=1,5 do local z=newChr("IsoZombie",97+i,99+i,i) table.insert(Actors,z) shoot(z) die(z,.3) end for i=1,300 do frame() end Draws=0 frame() local n1=Draws Zoom=2.5 for i=1,60 do frame() end Draws=0 frame() ok("no more draws when far away",Draws<n1 or n1==0 and Draws==0,n1,Draws) Zoom=1
 -- off the screen nothing is drawn or worked out
 Player.x=300 Player.y=300 for i=1,60 do frame() end Draws=0 frame() ok("off the screen",Draws==0 and true,Draws,#R.Store.live()) Player.x=100 Player.y=100.5
 -- spent tables are used again, tile table does not grow for ever

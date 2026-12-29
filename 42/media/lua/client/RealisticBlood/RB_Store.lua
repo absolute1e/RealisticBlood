@@ -52,6 +52,7 @@ function Store.remove(m)
     if m.gone then return end
     m.gone = true
     if m.hung then RB.Floor.takeDown(m) end
+    if m.steps then RB.Floor.dropSteps(m) end
     if m.onGrass then m.chunk.onGrass = m.chunk.onGrass - 1 end
     local list = m.isPool and pools or marks
     list.n = list.n - 1
