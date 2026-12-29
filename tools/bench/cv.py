@@ -20,7 +20,7 @@ if __name__=='__main__':
     what=sys.argv[1]
     if what=='check':
         jobs=[(t,n,s,a) for t in 'MN' for n in NAMES for s in 'bf' for a in AGES]
-        with ProcessPoolExecutor(8) as ex: got={a:c for a,c,_ in ex.map(one,jobs)}
+        with ProcessPoolExecutor(5) as ex: got={a:c for a,c,_ in ex.map(one,jobs)}
         S=lambda t,n,s,i:sum(got[t,n,s,a][i] for a in AGES); bad=0
         for n in NAMES:
             a,b,c,d=S('M',n,'b',0),S('N',n,'b',0),S('M',n,'f',0),S('N',n,'f',0); own=n in('tree','car','faded'); good=(b==a if own else b<=.12*max(a,1)) and d>=.97*c and S('N',n,'b',1)>0
@@ -29,7 +29,7 @@ if __name__=='__main__':
     else:
         age=int(sys.argv[2+1]); f=ImageFont.truetype('C:/Windows/Fonts/arialbd.ttf',15); W=250; H=236; per=5; rows=(len(NAMES)+per-1)//per
         o=Image.new('RGB',(per*(W+6),rows*(3*(H+3)+36)),(20,20,20)); d=ImageDraw.Draw(o); three=(('M','b','за: было, test M'),('N','b','за: стало'),('N','f','перед: стало'))
-        with ProcessPoolExecutor(8) as ex: ims={a[:3]:i for a,_,i in ex.map(one,[(t,n,s,age) for n in NAMES for t,s,_ in three])}
+        with ProcessPoolExecutor(5) as ex: ims={a[:3]:i for a,_,i in ex.map(one,[(t,n,s,age) for n in NAMES for t,s,_ in three])}
         for i,n in enumerate(NAMES):
             x=i%per*(W+6); y=i//per*(3*(H+3)+36); d.text((x+6,y+8),RU[n],fill=(255,232,90),font=f)
             for k,(t,s,w) in enumerate(three): im=ims[t,n,s].crop((25,32,25+W,32+H)); o.paste(im,(x,y+30+k*(H+3))); d.text((x+6,y+33+k*(H+3)),w,fill=(255,255,255),font=f,stroke_width=2,stroke_fill=(0,0,0))

@@ -8,7 +8,7 @@ RU=dict(table='стол',long='длинный стол',chair='стул',armchai
 def one(a):
     t,n=a; pr={}; comp4.version(t); im=comp4.render('shots/fu_%s_%s.txt'%a,size=(330,250),scale=1.7,center=(100.35,99.9) if n not in('long','couch','bed','counter') else (100.75,99.9),probe=pr); th=pr['thing']; l=pr['laid']>.25; return a,(int((l&th).sum()),int(l.sum())),im
 if __name__=='__main__':
-    with ProcessPoolExecutor(8) as ex: R=[r for r in ex.map(one,[(t,n) for t in 'NP' for n in RU])]
+    with ProcessPoolExecutor(5) as ex: R=[r for r in ex.map(one,[(t,n) for t in 'NP' for n in RU])]
     if sys.argv[1]=='check':
         C={a:c for a,c,_ in R}; bad=0
         for n in RU:
