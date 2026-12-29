@@ -15,7 +15,7 @@ local kinds={
  function() local f=function(x) if x<2 then return x end return x end local c=coroutine and 1 or 0 for i=30,1,-3 do c=c+f(i)%4 end repeat c=c/2 until c<1 return -c end,
 }
 local first=uptime() local slow,sum,n,worst=0,0,0,0 local lines={}
-for f=1,5200 do
+for f=1,(FRAMES or 5200) do
   local t=nanos() fire("OnTick") draw() local ms=(nanos()-t)/1e6
   sum=sum+ms n=n+1 worst=math.max(worst,ms)
   if ms>5 then slow=slow+1 if #lines<40 then lines[#lines+1]=string.format("  [%.3fs] frame %d: %.1f ms",uptime(),f,ms) end end
