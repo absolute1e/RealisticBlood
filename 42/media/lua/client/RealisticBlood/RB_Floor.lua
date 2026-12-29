@@ -10,6 +10,10 @@
 -- the pieces meet without a gap and without overlapping.
 -- The game does not know these pictures when it loads a save and leaves them out; they are hung up anew each time.
 --
+-- Blood on rugs and on furniture hangs on the rug or the piece of furniture itself, with the depth map of that object: so it is drawn right after it, only where its picture
+-- is, it fades with it when the player would be hidden, and it goes when the thing is taken away. (On the floor below it could not be seen: a rug is a little higher than the
+-- floor, and most furniture is drawn after everything else.) A rug does not fill its tiles, so blood on it hangs on the floor as well and goes on without a gap beside it.
+--
 -- Blood that has run down a wall becomes a part of the wall in the same way (the game hangs its own blood on walls like that): when
 -- the wall is cut away so that the player can be seen, it goes and comes back together with it.
 require "RealisticBlood/RB_Store"
@@ -29,6 +33,9 @@ local SHEET = 2048        -- width and height of the sheets in pixels
 Floor.MOST_ON_TILE = 60   -- marks on one tile; the same for every quality, so that changing it never touches old blood
 local PIECES = 40         -- pieces hung up in one frame at most, more while a game is being loaded
 local MOST_ON_GRASS = 4   -- marks of one map chunk that are drawn over tufts of grass
+local MOST_ON_THING = 14  -- marks on one piece of furniture: most furniture is drawn anew in every frame, and all that hangs on it
+Floor.RUG, Floor.THING = 3, 4
+local RUG, THING = Floor.RUG, Floor.THING
 
 ---------------------------------------------------------------- which picture
 
@@ -84,7 +91,7 @@ function Floor.shapes(kind) return TURNED[kind].shapes end
 Floor.count = 0        -- pieces that hang now, for the debug counter
 
 local sheets = {}
-local spare = {}       -- by sheet; for walls by sheet and side
+local spare = {}       -- by sheet and what they are for
 local cells = {}       -- "floor" and "wall" records by tile key
 
 local function sheetOf(n)
@@ -104,11 +111,14 @@ function Floor.preload()
     for n = 0, RB.TURNED_SHEETS - 1 do sheetOf(n) end
 end
 
--- axis: nil for the floor, 1 for the west wall of a tile, 2 for its north wall.
+-- axis: nil for the floor, 1 for the west wall of a tile, 2 for its north wall, RUG and THING.
 local function newPiece(n, axis)
     local sheet = sheetOf(n)
     if not sheet then return nil end
-    local list = spare[n + (axis or 0)]
+    -- With these two properties a sprite takes the depth map of the object it hangs on, if that has one. A north wall is as good as a rug.
+    if axis and axis > 2 then axis = 2 end
+    local key = n + (axis or 0) * 100
+    local list = spare[key]
     if list and #list > 0 then
         local p = list[#list]
         list[#list] = nil
@@ -126,7 +136,7 @@ local function newPiece(n, axis)
         sprite:getProperties():set("WallOverlay")
         sprite:getProperties():set(axis == 1 and "attachedW" or "attachedN")
     else sprite:getProperties():set("FloorOverlay") end
-    return { sheet = n + (axis or 0), texture = texture, sprite = sprite }
+    return { sheet = key, texture = texture, sprite = sprite }
 end
 
 -- Making a piece takes the game much longer than using it again. The first shots need hundreds: they are made while the game is being loaded, a few in
@@ -168,7 +178,7 @@ end
 
 local function keyOf(x, y, z, axis) return (((axis or 0) * 128 + z + 32) * 1048576 + y) * 1048576 + x end
 
--- The uppermost layer of the floor: a rug lies over the boards. It is an object of its own and not a floor for the game, which draws it over the floor and all that hangs there.
+-- The uppermost layer of the floor.
 -- Second: whether tufts of grass stand on it. They are objects of their own, which the game draws over the floor.
 local function floorObject(square)
     local objects = square:getObjects()
@@ -177,7 +187,9 @@ local function floorObject(square)
         local object = objects:get(i)
         local props = object:getProperties()
         if props then
-            if props:has(IsoFlagType.solidfloor) or props:get("RenderLayer") == "Floor" or props:get("MoveType") == "FloorRug" then best = object
+            if props:has(IsoFlagType.solidfloor) or props:get("RenderLayer") == "Floor" then best = object
+            elseif RB.isRug(object, props) then
+                -- it is no grass
             elseif props:has(IsoFlagType.canBeRemoved) or props:has(IsoFlagType.attachedFloor) then grass = true end
         end
     end
@@ -201,7 +213,35 @@ local function cellAt(x, y, z)
     return cell
 end
 
--- What hangs on walls (everything here with an axis) is not used at present: the runs did, but they are too thin for it. It is for the large marks.
+local things = {}      -- cells of rugs and furniture
+local turn = 0
+
+-- A rug or a piece of furniture on a tile. name: of its sprite, nil for any rug. Returns nil if it is not there, false if the map is not.
+local function thingAt(x, y, z, kind, name)
+    -- there may be two pieces of furniture on a tile
+    local key = keyOf(x, y, z, kind)
+    if kind == THING then key = floor(x) .. "," .. floor(y) .. "," .. floor(z) .. "," .. name end
+    local cell = cells[key]
+    if cell and cell.object and (not name or cell.name == name) then return cell end
+    local square = getCell():getGridSquare(x, y, z)
+    if not square then return false end
+    local objects = square:getObjects()
+    local found, called = nil, nil
+    for i = 0, objects:size() - 1 do
+        local object = objects:get(i)
+        local sprite, props = object:getSprite(), object:getProperties()
+        local own = sprite and sprite:getName()
+        if own and props and (own == name or not name) and (kind ~= RUG or RB.isRug(object, props)) then found, called = object, own end
+    end
+    if not found then return nil end
+    -- another one of the same tile: what hangs there keeps its own cell
+    cell = { x = x, y = y, z = z, axis = kind, pieces = {}, object = found, square = square, name = called, fade = 1, key = key, at = RB.now }
+    cells[key] = cell
+    things[#things + 1] = cell
+    return cell
+end
+
+-- What hangs on walls (axis 1 and 2) is not used at present: the runs did, but they are too thin for it. It is for the large marks.
 -- The wall on the west side (axis 1) or north side (axis 2) of a tile. Doors, and walls with a window, are not only one object and may
 -- change: nil, their blood is drawn by the mod.
 local function wallAt(x, y, z, axis)
@@ -235,8 +275,9 @@ local function hang(cell, p)
     end
     local list = cell.object:getAttachedAnimSprite()
     p.inst, p.cell = list:get(list:size() - 1), cell
-    p.inst:SetAlpha(p.alpha)
-    p.inst:SetTargetAlpha(p.alpha)
+    local alpha = p.alpha * (cell.fade or 1)
+    p.inst:SetAlpha(alpha)
+    p.inst:SetTargetAlpha(alpha)
 end
 
 local function takeDown(cell, p)
@@ -297,12 +338,13 @@ local function thinOut(cell, mark)
     for i = #places, 1, -1 do
         if places[i].cell == cell then table.remove(places, i) end
     end
+    if victim.height and #hung == 0 then Store.remove(victim) end
 end
 
 local function insert(cell, p)
     -- every mark has one dry layer: they are counted, not the layers that come and go while it dries
     if p.layer == 1 and not p.second then
-        if (cell.marks or 0) >= Floor.MOST_ON_TILE then thinOut(cell, p.mark) end
+        if (cell.marks or 0) >= (cell.axis == THING and MOST_ON_THING or Floor.MOST_ON_TILE) then thinOut(cell, p.mark) end
         cell.marks = (cell.marks or 0) + 1
     end
     cell.pieces[#cell.pieces + 1] = p
@@ -330,7 +372,7 @@ local function lookAt(m)
     for i = 1, 4 do frame[i], alpha[i] = GONE, 0 end
     local wash = RB.washed(m, m.tile)
     if wash >= 1 then return false end
-    local mat = m.tile.mat
+    local mat = m.height and RB.MATERIALS.Wood or m.tile.mat
     local all, fresh, last
     if m.isPool and m.full then
         -- it stopped half way: its outline stays, only the colour changes
@@ -383,7 +425,7 @@ local MIN = 0.01
 
 -- True if a mark can become a part of the floor or of a wall. Blood on tables, stairs and in snow (the game draws snow over the floor) cannot.
 function Floor.takes(m)
-    return m.turned ~= nil and not m.axis and not m.life and not m.height and not m.tile.stairs and not m.tile.snow and not m.noFloor
+    return m.turned ~= nil and not m.axis and not m.life and not m.noFloor and (m.height and m.onto ~= nil or not m.height and not m.tile.stairs and not m.tile.snow)
 end
 
 local function setLook(p, frame, alpha)
@@ -400,8 +442,9 @@ local function setLook(p, frame, alpha)
     if p.alpha ~= alpha then
         p.alpha = alpha
         if p.inst then
-            p.inst:SetAlpha(alpha)
-            p.inst:SetTargetAlpha(alpha)
+            local seen = alpha * (p.cell and p.cell.fade or 1)
+            p.inst:SetAlpha(seen)
+            p.inst:SetTargetAlpha(seen)
         end
     end
 end
@@ -433,7 +476,7 @@ end
 -- Works out where the pieces of a mark go. Nil if the map or a sheet is not there yet.
 local function plan(m)
     local t = TURNED[m.turned]
-    local ground = t.grounds == 2 and m.tile.mat.look ~= "smooth" and 1 or 0
+    local ground = t.grounds == 2 and not m.height and m.tile.mat.look ~= "smooth" and 1 or 0
     local index = (((ground * #t.sizes + m.size - 1) * t.shapes + m.shape) * t.dirs) + m.dir
     local at, i = t.at, index * 7
     local sheet, u, v, w, h = at[i + 1], at[i + 2], at[i + 3], at[i + 4], at[i + 5]
@@ -444,9 +487,38 @@ local function plan(m)
     local zoom = m.zoom or 1
     local left, top = round((mx - my) * 64 / zoom) * zoom + at[i + 6] * zoom, round((mx + my) * 32 / zoom) * zoom - z * 192 + at[i + 7] * zoom
     w, h = w * zoom, h * zoom
-    local home = RB.tile(floor(m.x), floor(m.y), z)
+    local home = RB.tile(m.tile.x, m.tile.y, z)
+    if not m.height then home = RB.tile(floor(m.x), floor(m.y), z) end
     if not home.square then return nil end
     local places, count = {}, 0
+    -- A part of the picture on the object of a cell. frame: the upper left corner of the picture of that tile, 128 x 256 pixels large.
+    local function place(cell, a, b, c, d, x0, frame)
+        count = count + 1
+        places[count] = { cell = cell, sheet = sheet, u = u + (a - left) / zoom, v = v + (b - top) / zoom, w = (c - a) / zoom, h = (d - b) / zoom, step = w / zoom + 1, sx = a - x0, sy = b - frame, zoom = zoom }
+    end
+    if m.height then
+        -- on furniture: only what is on its picture will be seen
+        top = top - round((m.height - z) * 192)
+        local there = 0
+        for i = 1, #m.onto do
+            local o = m.onto[i]
+            local cell = not o.gone and thingAt(o.x, o.y, z, THING, o.name)
+            if cell == false and not o.gone then return nil end
+            if cell then
+                there = there + 1
+                local x0, frame = (o.x - o.y) * 64 - 64, (o.x + o.y) * 32 - z * 192 - 192
+                local a, b, c, d = max(left, x0), max(top, frame), min(left + w, x0 + 128), min(top + h, frame + 256)
+                if c > a and d > b then place(cell, a, b, c, d, x0, frame) end
+            else o.gone = true end
+        end
+        m.lost = there == 0
+        m.pieces, m.places, m.planned = nil, places, true
+        m.sheet, m.left, m.top, m.u, m.v, m.w, m.h = sheet, left, top, u, v, w, h
+        return true
+    end
+    -- Which rugs a mark came down on is found out once, when it is new. One that is laid over old blood later hides it.
+    local new = not m.onto and not m.restored
+    if new then m.onto = {} end
     local low, high = floor((top + z * 192) / 32) - 2, floor((top + h + z * 192) / 32) + 1
     for sum = low, high do
         for dif = floor(left / 64) - 1, floor((left + w) / 64) + 1 do
@@ -462,10 +534,23 @@ local function plan(m)
                         local tile = RB.tile(tx, ty, z)
                         if tile.solid and not tile.stairs and RB.Shapes.reach(home, tx, ty) then
                             local cell = cellAt(tx, ty, z)
-                            if cell then
-                                count = count + 1
-                                places[count] = { cell = cell, sheet = sheet, u = u + (a - left) / zoom, v = v + (b - top) / zoom, w = (c - a) / zoom, h = (d - b) / zoom,
-                                    step = w / zoom + 1, sx = a - x0, sy = 192 + b - y0, zoom = zoom }
+                            local on = nil
+                            for i = 1, m.onto and #m.onto or 0 do
+                                if m.onto[i].x == tx and m.onto[i].y == ty then on = m.onto[i] end
+                            end
+                            if new then
+                                local rug = nil      -- rugs: with the next change
+                                if rug then
+                                    on = { x = tx, y = ty, kind = RUG, name = rug.name }
+                                    m.onto[#m.onto + 1] = on
+                                end
+                            end
+                            local rug = on and not on.gone and thingAt(tx, ty, z, RUG, on.name)
+                            -- the rug it lay on is gone, and that blood with it
+                            if on and rug == nil then on.gone = true end
+                            if cell and not (on and on.gone) then
+                                place(cell, a, b, c, d, x0, y0 - 192)
+                                if rug then place(rug, a, b, c, d, x0, y0 - 192) end
                             end
                         end
                     end
@@ -500,7 +585,11 @@ local function hangUp(m)
     if not state then return state == false and 0 or nil end
     if not m.planned and not plan(m) then return nil end
     m.planned = nil
-    if m.onGrass then m.places = {} elseif not m.axis then overGrass(m) end
+    if m.lost then
+        Store.remove(m)
+        return 1
+    end
+    if m.onGrass then m.places = {} elseif not m.axis and not m.height then overGrass(m) end
     local places = m.places
     local count = #places
     m.hung = {}
@@ -600,6 +689,88 @@ local function refresh(m)
     end
     if changed then dirtyPlaces(m) end
     return m.hung ~= nil
+end
+
+---------------------------------------------------------------- rugs and furniture that change
+
+-- The object of a cell is not on its tile any more: the blood on it is gone. Of a rug also what hangs on the floor right under it.
+local function goneFrom(cell)
+    local under = cell.axis == RUG and cells[keyOf(cell.x, cell.y, cell.z)] or nil
+    local marks, count = {}, 0
+    for i = 1, #cell.pieces do
+        local m = cell.pieces[i].mark
+        if not marks[m] then
+            marks[m], count = true, count + 1
+            marks[count] = m
+        end
+    end
+    for i = 1, count do
+        local m = marks[i]
+        for k = 1, m.onto and #m.onto or 0 do
+            local o = m.onto[k]
+            if o.x == cell.x and o.y == cell.y and o.kind == cell.axis then o.gone = true end
+        end
+        local hung, n = m.hung or {}, 0
+        for k = 1, #hung do
+            local p = hung[k]
+            if p.cell == cell or under and p.cell == under then remove(p) else
+                n = n + 1
+                hung[n] = p
+            end
+        end
+        for k = #hung, n + 1, -1 do hung[k] = nil end
+        for k = #m.places, 1, -1 do
+            local c = m.places[k].cell
+            if c == cell or under and c == under then table.remove(m.places, k) end
+        end
+        if n == 0 then Store.remove(m) end
+    end
+    if under then markDirty(under) end
+end
+
+local WATCH = 40        -- things looked at in one frame
+
+-- Whether they are still there, and how far the game shows them.
+function Floor.watch()
+    local count = #things
+    for _ = 1, min(WATCH, count) do
+        turn = turn % count + 1
+        local cell = things[turn]
+        local current = cells[cell.key] == cell
+        if current and #cell.pieces > 0 then
+            local square = getCell():getGridSquare(cell.x, cell.y, cell.z)
+            -- another square: its chunk was loaded anew and everything is hung up again there
+            if square and square == cell.square then
+                if square:getObjects():indexOf(cell.object) < 0 then
+                    goneFrom(cell)
+                    cells[cell.key], current = nil, false
+                else
+                    local fade = cell.object:getAlpha(0)
+                    if abs(fade - cell.fade) > 0.01 or fade == 1 and cell.fade ~= 1 then
+                        cell.fade = fade
+                        for i = 1, #cell.pieces do
+                            local p = cell.pieces[i]
+                            if p.inst then
+                                p.inst:SetAlpha(p.alpha * fade)
+                                p.inst:SetTargetAlpha(p.alpha * fade)
+                            end
+                        end
+                        -- shown in full it may be a part of the picture of the chunk again
+                        if fade == 1 then markDirty(cell) end
+                    end
+                end
+            end
+        end
+        -- blood may still be on its way there
+        if not current or #cell.pieces == 0 and RB.now - cell.at > 20 then
+            if current then cells[cell.key] = nil end
+            things[turn] = things[count]
+            things[count] = nil
+            count = count - 1
+            turn = turn - 1
+            if count == 0 then break end
+        end
+    end
 end
 
 ---------------------------------------------------------------- the work of a frame
@@ -727,6 +898,7 @@ function Floor.update()
     Floor.frame = Floor.frame + 1
     if #coming > 0 then landing() end
     if first <= last then hangQueue() end
+    if #things > 0 then Floor.watch() end
 end
 
 -- True if a mark is a part of the floor. The game draws the picture of a chunk anew in the same frame in which something is hung up there, so
@@ -746,7 +918,7 @@ local function forget(c)
                     local p = m.hung[k]
                     local cell = p.cell
                     -- a part of it may lie on a neighbour that was there all the time
-                    if cell and cells[keyOf(cell.x, cell.y, cell.z, cell.axis)] == cell then remove(p) else giveBack(p) end
+                    if cell and cells[cell.key or keyOf(cell.x, cell.y, cell.z, cell.axis)] == cell then remove(p) else giveBack(p) end
                 end
                 m.hung = nil
             end
@@ -774,6 +946,10 @@ function Floor.chunkLoaded(chunk)
                 for x = cx * 8, cx * 8 + 7 do
                     for axis = 0, 2 do cells[keyOf(x, y, z, axis)] = nil end
                 end
+            end
+            for i = 1, #things do
+                local t = things[i]
+                if t.z == z and floor(t.x / 8) == cx and floor(t.y / 8) == cy then cells[t.key] = nil end
             end
             for ny = cy - 1, cy + 1 do
                 for nx = cx - 1, cx + 1 do
@@ -826,6 +1002,7 @@ function Floor.check(c)
     local p = m.hung[1]
     local cell = p.cell
     if not cell then return end
+    if cell.axis and cell.axis > 2 then return end     -- see Floor.watch
     local square = getCell():getGridSquare(cell.x, cell.y, cell.z)
     if square and (cell.axis and square:getWall(cell.axis == 2) or not cell.axis and floorObject(square)) ~= cell.object then
         cells[keyOf(cell.x, cell.y, cell.z, cell.axis)] = nil
@@ -837,7 +1014,7 @@ end
 function Floor.expectLoading() loading = 120 end
 
 function Floor.reset()
-    cells, queue, first, last, loading, coming = {}, {}, 1, 0, 0, {}
+    cells, queue, first, last, loading, coming, things, turn = {}, {}, 1, 0, 0, {}, {}, 0
     warming = -1
     Floor.count = 0
 end

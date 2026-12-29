@@ -72,12 +72,35 @@ local function putPool(p)
     put(short(p.grow), short(p.dry), short(RB.washed(p, p.tile)), materialIndex(p.mat), p.full or 0)
 end
 
+-- The rugs and the furniture blood lies on: which list (1 marks, 2 puddles) and which one of it, tile, kind (0: it was taken away), number of the name of its sprite.
+local ONTO = 6
+local onto, names, numbers = nil, nil, nil
+local function putOnto(which, number, m)
+    for i = 1, m.onto and #m.onto or 0 do
+        local o = m.onto[i]
+        if not numbers[o.name] then
+            names[#names + 1] = o.name
+            numbers[o.name] = #names
+        end
+        local k = #onto
+        onto[k + 1], onto[k + 2], onto[k + 3], onto[k + 4], onto[k + 5], onto[k + 6] = which, number, o.x, o.y, o.gone and 0 or o.kind, numbers[o.name]
+    end
+end
+
 function Save.write()
     if not ready then return end
     local data = ModData.getOrCreate("RealisticBlood")
     local spots, faces, pools = {}, {}, {}
+    onto, names, numbers = {}, {}, {}
     list, n = spots, 0
-    Store.each(false, function(m) if not m.axis and not m.life and RB.stage(m) ~= false then putFloor(m) end end)
+    local spot, pool = 0, 0
+    Store.each(false, function(m)
+        if not m.axis and not m.life and RB.stage(m) ~= false then
+            putFloor(m)
+            spot = spot + 1
+            putOnto(1, spot, m)
+        end
+    end)
     list, n = faces, 0
     local number = 0
     Store.each(false, function(m)
@@ -88,8 +111,14 @@ function Save.write()
         end
     end)
     list, n = pools, 0
-    Store.each(true, putPool)
+    Store.each(true, function(p)
+        putPool(p)
+        pool = pool + 1
+        putOnto(2, pool, p)
+    end)
     list = nil
+    data.onto, data.names = onto, names
+    onto, names, numbers = nil, nil, nil
     data.format, data.spots, data.faces, data.pools = FORMAT, spots, faces, pools
     data.cells, data.lastId, data.cellsPerTile = nil, nil, nil
 end
@@ -132,7 +161,17 @@ function Save.read()
     -- Format 2 is that of versions 3.0 and 3.1: there a mark had any direction and size. It gets the nearest picture.
     if data.format ~= FORMAT and data.format ~= 2 then return end
     local now = RB.now
-    local d = data.spots or {}
+    -- what each of them lies on
+    local lies = { {}, {} }
+    local d, called = data.onto or {}, data.names or {}
+    for i = 1, #d - ONTO + 1, ONTO do
+        local of = lies[d[i]]
+        if of and called[d[i + 5]] then
+            of[d[i + 1]] = of[d[i + 1]] or {}
+            table.insert(of[d[i + 1]], { x = d[i + 2], y = d[i + 3], kind = d[i + 4], name = called[d[i + 5]], gone = d[i + 4] == 0 })
+        end
+    end
+    d = data.spots or {}
     for i = 1, #d - SPOT + 1, SPOT do
         local kind = KINDS[d[i]] or "spot"
         local look, along = d[i + 12], d[i + 7]
@@ -142,7 +181,7 @@ function Save.read()
         end
         RB.Drops.restore(name, { tile = RB.tile(d[i + 3], d[i + 4], d[i + 5]), x = d[i + 1], y = d[i + 2], height = value(d[i + 6]), along = along, dx = d[i + 9],
             dy = d[i + 10], look = look, born = now - d[i + 13], appear = d[i + 14], dry = d[i + 15], wait = value(d[i + 16]), fade = value(d[i + 17]),
-            wash = d[i + 18], dryAt = RB.rain, over = d[i + 19] == 1, small = value(d[i + 17]) ~= nil })
+            wash = d[i + 18], dryAt = RB.rain, over = d[i + 19] == 1, small = value(d[i + 17]) ~= nil, onto = lies[1][floor((i - 1) / SPOT) + 1] })
     end
     d = data.faces or {}
     local faces = {}
@@ -160,6 +199,7 @@ function Save.read()
     for i = 1, #d - POOL + 1, POOL do
         RB.Pools.restore({ x = d[i], y = d[i + 1], z = d[i + 2], kind = POOL_KINDS[d[i + 3]] or "pool", shape = d[i + 4], flip = d[i + 5], dx = d[i + 6],
             dy = d[i + 7], scale = d[i + 8], born = now - d[i + 9], grow = d[i + 10], dry = d[i + 11], wash = d[i + 12], dryAt = RB.rain,
-            mat = RB.MATERIALS[MATERIAL_NAMES[d[i + 13]] or "Concrete"], full = (d[i + 14] or 0) > 0 and d[i + 14] or nil })
+            mat = RB.MATERIALS[MATERIAL_NAMES[d[i + 13]] or "Concrete"], full = (d[i + 14] or 0) > 0 and d[i + 14] or nil,
+            restored = true, onto = lies[2][floor((i - 1) / POOL) + 1] })
     end
 end

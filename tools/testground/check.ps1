@@ -8,12 +8,12 @@ $game = 'C:\Program Files (x86)\Steam\steamapps\common\ProjectZomboid'
 $out = "$p\testground"
 New-Item -ItemType Directory -Force $out | Out-Null
 $classes = 'zombie.core.Core', 'zombie.SandboxOptions', 'zombie.SandboxOptions$EnumSandboxOption', 'zombie.iso.weather.ClimateManager', 'zombie.GameTime', 'java.util.ArrayList',
-    'zombie.iso.IsoGridSquare', 'zombie.iso.IsoCell', 'zombie.iso.IsoChunk', 'zombie.iso.IsoObject', 'zombie.iso.objects.IsoTree', 'zombie.iso.objects.IsoWindow', 'zombie.iso.objects.IsoThumpable',
+    'zombie.iso.IsoGridSquare', 'zombie.iso.IsoCell', 'zombie.iso.IsoChunk', 'zombie.iso.IsoObject', 'zombie.iso.objects.IsoTree', 'zombie.iso.objects.IsoWindow', 'zombie.iso.objects.IsoDoor', 'zombie.iso.objects.IsoThumpable',
     'zombie.iso.objects.IsoDeadBody', 'zombie.characters.IsoPlayer', 'zombie.characters.IsoZombie', 'zombie.inventory.types.HandWeapon', 'zombie.inventory.InventoryItem', 'zombie.inventory.ItemContainer',
     'zombie.vehicles.BaseVehicle', 'zombie.vehicles.VehiclePart',
     # what those inherit from
     'zombie.iso.IsoMovingObject', 'zombie.characters.IsoGameCharacter', 'zombie.characters.IsoLivingCharacter', 'zombie.config.EnumConfigOption', 'zombie.config.IntegerConfigOption', 'zombie.vehicles.VehiclePartOwner', 'zombie.Lua.ModStorage', 'zombie.Lua.LuaManager$GlobalObject$LuaFileWriter', 'java.io.BufferedReader', 'zombie.iso.IsoWorld', 'zombie.ui.TextManager'
-$inherits = @{ IsoPlayer = 'IsoLivingCharacter', 'IsoGameCharacter', 'IsoMovingObject', 'IsoObject'; IsoZombie = 'IsoGameCharacter', 'IsoMovingObject', 'IsoObject'; IsoTree = , 'IsoObject'; IsoWindow = , 'IsoObject'
+$inherits = @{ IsoPlayer = 'IsoLivingCharacter', 'IsoGameCharacter', 'IsoMovingObject', 'IsoObject'; IsoZombie = 'IsoGameCharacter', 'IsoMovingObject', 'IsoObject'; IsoTree = , 'IsoObject'; IsoWindow = , 'IsoObject'; IsoDoor = , 'IsoObject'
     IsoThumpable = , 'IsoObject'; IsoDeadBody = 'IsoMovingObject', 'IsoObject'; HandWeapon = , 'InventoryItem'; BaseVehicle = 'IsoMovingObject', 'IsoObject', 'VehiclePartOwner'; EnumSandboxOption = 'EnumConfigOption', 'IntegerConfigOption' }
 # method names differ by case (AddItem, addItem), and the tables of PowerShell do not see that by themselves
 function New-Table { New-Object Collections.Hashtable ([StringComparer]::Ordinal) }
@@ -52,7 +52,7 @@ $options = [IO.File]::ReadAllText("$p\src-42.23\map\zombie\SandboxOptions.java")
 $null = $s.AppendLine('OPTIONS={' + (('DayNightCycle', 'ClimateCycle', 'FogCycle', 'Zombies' | Where-Object { $options.Contains("`"$_`"") } | ForEach-Object { "['$_']=true" }) -join ',') + '}')
 $tiles = New-Object Collections.Generic.HashSet[string]
 foreach ($l in [IO.File]::ReadLines("$p\tiles.txt")) { $null = $tiles.Add($l.Split('|')[0].Trim()) }
-$need = @([regex]::Matches($lua, '"((?:blends|floors|walls|fencing|fixtures|carpentry|lighting|vegetation)_\w+?_\d+)"') | ForEach-Object { $_.Groups[1].Value })
+$need = @([regex]::Matches($lua, '"((?:blends|floors|walls|fencing|fixtures|carpentry|lighting|vegetation|furniture)_\w+?_\d+)"') | ForEach-Object { $_.Groups[1].Value })
 foreach ($i in 0..5) { $need += "blends_grassoverlays_01_$i" }
 foreach ($i in 0..2) { $need += "fixtures_stairs_01_$i" }
 # trees have a picture but no properties

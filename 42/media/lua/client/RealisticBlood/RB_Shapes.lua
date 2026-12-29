@@ -327,7 +327,7 @@ local function isOpen(home, x0, x1, y0, y1)
     for y = y0, y1 do
         for x = x0, x1 do
             local tile = RB.tile(x, y, home.z)
-            if not tile.solid or tile.stairs or tile.box or not Shapes.reach(home, x, y) then return false end
+            if not tile.solid or tile.stairs or tile.box and not tile.box.light or not Shapes.reach(home, x, y) then return false end
             if x > x0 and RB.blocked(tile, RB.tile(x - 1, y, home.z)) or y > y0 and RB.blocked(tile, RB.tile(x, y - 1, home.z)) then return false end
         end
     end

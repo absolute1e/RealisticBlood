@@ -5,7 +5,7 @@
 RealisticBloodTest = RealisticBloodTest or {}
 local T = RealisticBloodTest
 
-T.VERSION = "1.8"
+T.VERSION = "1.9"
 T.id = "RealisticBloodTest"
 T.gameMode = "Realistic Blood Test"
 T.world = "Muldraugh, KY"
@@ -49,6 +49,7 @@ T.plots = {
     { id = "tower", col = 0, row = 3, floor = ASPHALT, zombie = { 4, 6, 0 }, player = { 1, 9, 0 } },
     { id = "pole", col = 1, row = 3, floor = CONCRETE, zombie = { 4, 5, 0 }, player = { 1, 8, 0 } },
     { id = "rug", col = 2, row = 3, floor = BOARDS },
+    { id = "furniture", col = 3, row = 3, floor = BOARDS, zombie = { 5, 5, 0 }, player = { 8, 5, 0 } },
 }
 for _, p in ipairs(T.plots) do
     p.x, p.y = X0 + p.col * STEP, Y0 + p.row * STEP
@@ -241,6 +242,21 @@ local function buildRug()
     end
 end
 
+-- Furniture around the zombie, and a wall with an ordinary door: with test N every hit beside such a door was an error.
+local FURNITURE = {
+    { 3, 5, "furniture_tables_high_01_0" }, { 4, 5, "furniture_tables_high_01_1" }, { 3, 4, "furniture_seating_indoor_02_0" }, { 6, 7, "furniture_seating_indoor_01_8" },
+    { 3, 8, "furniture_seating_indoor_01_0" }, { 4, 8, "furniture_seating_indoor_01_1" }, { 6, 4, "furniture_storage_01_48" }, { 8, 8, "furniture_bedding_01_10" }, { 9, 8, "furniture_bedding_01_11" },
+    { 1, 4, "fixtures_counters_01_37" }, { 2, 4, "fixtures_counters_01_37" },
+}
+local function buildFurniture()
+    local p = plot("furniture")
+    for i = 1, 10 do wall(p.x + i, p.y + 2, 0, i == 5 and "walls_exterior_house_01_43" or SIDING_N) end
+    local square = getCell():getGridSquare(p.x + 5, p.y + 2, 0)
+    square:AddSpecialObject(IsoDoor.new(getCell(), square, "fixtures_doors_01_1", true))
+    square:RecalcAllWithNeighbours(true)
+    for _, f in ipairs(FURNITURE) do wall(p.x + f[1], p.y + f[2], 0, f[3]) end
+end
+
 -- A car that starts at once: whole, full tank, the key in the player's pocket.
 function T.car()
     local square = getCell():getGridSquare(PAD + 5, Y0 + 21, 0)
@@ -264,7 +280,7 @@ local work = nil      -- while it is being built: the tiles and what comes after
 
 local LATER = {
     { "wall", buildWall }, { "fence", buildFence }, { "window", buildWindow }, { "house", buildHouse },
-    { "tower", buildTower }, { "pole", buildPole }, { "rug", buildRug },
+    { "tower", buildTower }, { "pole", buildPole }, { "rug", buildRug }, { "furniture", buildFurniture },
     { "car", function() if not T.car() then T.log("the car could not be placed") end end },
 }
 

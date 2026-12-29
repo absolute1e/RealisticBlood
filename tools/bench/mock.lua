@@ -23,7 +23,8 @@ function getGameTime() return gt end
 function getClimateManager() return {isRaining=function() return World.raining end} end
 function isGamePaused() return World.paused end
 WeaponCategory={AXE="axe",BLUNT="blunt",IMPROVISED="imp",LONG_BLADE="long",SMALL_BLADE="small",SMALL_BLUNT="sblunt",SPEAR="spear",UNARMED="unarmed"}
-IsoFlagType=setmetatable({},{__index=function(_,q) return q end}) BloodBodyPartType=setmetatable({},{__index=function(_,k) return k end})
+-- the flags the game has; asking a tile for another one is an error there
+IsoFlagType={} for q in string.gmatch("collideW collideN solidfloor noStart windowW windowN hidewalls exterior NoWallLighting doorW doorN transparentW transparentN WallOverlay FloorOverlay vegitation burning burntOut unflamable cutW cutN tableN tableNW tableW tableSW tableS tableSE tableE tableNE halfheight HasRainSplashes HasRaindrop solid trans pushable solidtrans invisible floorS floorE shelfS shelfE alwaysDraw ontable transparentFloor climbSheetW climbSheetN climbSheetTopN climbSheetTopW attachtostairs sheetCurtains waterPiped HoppableN HoppableW bed blueprint canPathW canPathN blocksight climbSheetE climbSheetS climbSheetTopE climbSheetTopS makeWindowInvincible water canBeCut canBeRemoved taintedWater smoke attachedN attachedS attachedE attachedW attachedFloor attachedSurface attachedCeiling attachedNW ForceAmbient WallSE WindowN WindowW FloorHeightOneThird FloorHeightTwoThirds CantClimb diamondFloor attachedSE TallHoppableW WallWTrans TallHoppableN WallNTrans container DoorWallW DoorWallN WallW WallN WallNW SpearOnlyAttackThrough forceRender open SpriteConfig BlockRain EntityScript isEave openAir HasLightOnSprite unlit NeverCutaway DoubleDoor1 DoubleDoor2 IsFloorAttached FloorAttachmentN FloorAttachmentS FloorAttachmentE FloorAttachmentW MAX","%S+") do IsoFlagType[q]=q end BloodBodyPartType=setmetatable({},{__index=function(_,k) return k end})
 Vector3f={new=function() return {} end} IsoDirections={N="N"}
 function instanceof(o,c) return o.class==(c=="IsoDeadBody" and "body" or c) end
 local function k(x,y,z) return x..","..y..","..z end
@@ -51,12 +52,15 @@ local function picture(t) local q=pics[t.name] if q then return q end local p=t.
  getXStart=function() return 0 end,getYStart=function() return 0 end,getXEnd=function() return p[1]/two(p[1]) end,getYEnd=function() return p[2]/two(p[2]) end} pics[t.name]=q return q end
 local function dress(o,t) o.getSprite=function() return {getName=function() return t.name end,getTextureForCurrentFrame=function(_,d) assert(d) return picture(t) end} end
  o.getAlpha=function(_,i) assert(i) return t.alpha or 1 end o.getWindRenderEffects=function() return t.wind and {} or nil end o.getType=function() return t.type end o.getSurfaceOffsetNoTable=function() return t.top or 0 end return o end
+-- the object of a thing stays the same one, and pictures can be hung on it; what hangs has to take the depth of the object, or it is below its surface and not seen
+local function thingObj(t,sq) if t.obj then return t.obj end local o=dress(setmetatable({},Bare),t) o.class=t.class o.isTableSurface=function() return t.props~=nil and t.props.IsTable~=nil end o.getContainer=function() return nil end
+ o.getProperties=function() return {get=function(_,n) return t.props and t.props[n] end,has=function(_,f) assert(f,"isoPropertyType is null") return t.flags~=nil and t.flags[f]==true end} end hangable(o,{},sq,true) t.obj=o return o end
 function thing(x,y,z,t) local key=k(x,y,z) World.things[key]=World.things[key] or {} table.insert(World.things[key],t) if t.see~=false and not t.writes then World.translucent[t.name]=t.marked~=false or nil end end
 function attachable(o,sq) local at={} local al={size=function() return #at end,get=function(_,i) assert(at[i+1]) return at[i+1] end,indexOf=function(_,q) for i=1,#at do if at[i]==q then return i-1 end end return -1 end}
  o.AttachExistingAnim=function(_,spr,ox,oy,a,b,c,d,tint) local r=spr.tex local pr=spr:getProperties() assert(r and ox==0 and oy==0 and tint and r.ox and pr:has('WallOverlay') and (pr:has('attachedN') or pr:has('attachedW')) and not pr:has('FloorOverlay'),'wall piece') local i={spr=spr,alpha=1} i.SetAlpha=function(s,v) assert(v>=0 and v<=1) s.alpha=v end i.SetTargetAlpha=function() end at[#at+1]=i Hangs=(Hangs or 0)+1 sq.dirty=true end
  o.getAttachedAnimSprite=function() return al end o.RemoveAttachedAnim=function(_,i) assert(at[i+1]) table.remove(at,i+1) sq.dirty=true end return at end
 local function edgeObj(e,d) local o=setmetatable({class=e.class or "IsoObject"},Bare) local flags=e.flags or {} local props=e.props or {}
- o.getProperties=function() return {get=function(_,n) return props[n] end,has=function(_,f) assert(f) return flags[f]==true or flags[string.gsub(f,"[NW]$","")]==true and string.sub(f,-1)==d end} end
+ o.getProperties=function() return {get=function(_,n) return props[n] end,has=function(_,f) assert(f,"isoPropertyType is null") return flags[f]==true or flags[string.gsub(f,"[NW]$","")]==true and string.sub(f,-1)==d end} end
  o.isTableSurface=function() return false end o.getSurfaceOffsetNoTable=function() return 0 end o.getContainer=function() return nil end
  o.isNorth=function() return d=="N" end o.isDoor=function() return e.door==true end o.IsOpen=function() return e.open==true end o.isSmashed=function() return e.smashed==true end
  o.isDestroyed=function() return false end o.isBarricaded=function() return e.barricaded==true end if e.thing then dress(o,e.thing) end return o end
@@ -65,12 +69,12 @@ local function obj(mat,h,solid,table_,cont,fl) return setmetatable({isFloorObj=f
 function Sq:floorObj() if not self.solid then return nil end if not self.fo then local o=obj(nil,0,nil,false,nil,true) local at={} local sq=self
   o.getProperties=function() return {get=function(_,n) local m=World.mat[sq.k] or World.defaultMat if m=="Tiles" then return n=="Material" and "Brick" or n=="MoveType" and "FloorTile" or nil end return n=="FootstepMaterial" and m or nil end,has=function(_,f) return f=="solidfloor" end} end
   hangable(o,at,sq) self.fo=o end return self.fo end
-function hangable(o,at,sq)
+function hangable(o,at,sq,isThing)
   local al={size=function() return #at end,get=function(_,i) assert(at[i+1]) return at[i+1] end,indexOf=function(_,q) for i=1,#at do if at[i]==q then return i-1 end end return -1 end}
-  o.at=at o.AttachExistingAnim=function(_,spr,ox,oy,a,b,c,d,tint) assert(spr.tex and ox==floor(ox) and oy==floor(oy) and tint) local i={spr=spr,sx=-ox,sy=-oy,alpha=1,tint=tint} i.SetAlpha=function(s,v) assert(v>=0 and v<=1) s.alpha=v end i.SetTargetAlpha=function() end at[#at+1]=i Hangs=(Hangs or 0)+1 sq.dirty=true end
+  o.at=at o.AttachExistingAnim=function(_,spr,ox,oy,a,b,c,d,tint) assert(spr.tex and ox==floor(ox) and oy==floor(oy) and tint) local pr=spr:getProperties() local cling=pr:has('WallOverlay') and pr:has('attachedN') and not pr:has('FloorOverlay') if cling then assert(isThing and ox==0 and oy==0 and spr.tex.ox and spr.tex.oy>=0,'a thing only') end local i={spr=spr,sx=cling and spr.tex.ox or -ox,sy=cling and spr.tex.oy or -oy,alpha=1,tint=tint,cling=cling} i.SetAlpha=function(s,v) assert(v>=0 and v<=1) s.alpha=v end i.SetTargetAlpha=function() end at[#at+1]=i Hangs=(Hangs or 0)+1 sq.dirty=true end
   o.getAttachedAnimSprite=function() return al end o.RemoveAttachedAnim=function(_,i) assert(at[i+1]) table.remove(at,i+1) sq.dirty=true end end
 -- a rug is an object of its own over the floor (MoveType=FloorRug, attachedFloor), without a material for steps
-function Sq:rugObj() if not World.rugs[self.k] then return nil end if not self.ro then local t={name=World.rugs[self.k],pic={128,64,0,192}} local o=dress(obj(nil,0),t) o.getProperties=function() return {get=function(_,n) return n=='MoveType' and 'FloorRug' or nil end,has=function(_,f) return f=='attachedFloor' end} end hangable(o,{},self) self.ro=o end return self.ro end
+function Sq:rugObj() if not World.rugs[self.k] then return nil end if not self.ro then local t={name=World.rugs[self.k],pic={128,64,0,192}} local o=dress(obj(nil,0),t) o.getProperties=function() return {get=function(_,n) return n=='MoveType' and 'FloorRug' or nil end,has=function(_,f) return f=='attachedFloor' end} end hangable(o,{},self,true) self.ro=o end return self.ro end
 LIGHT={1,1,1} function Sq:getVertLight(i,p) assert(p) local r,g,b=floor(LIGHT[1]*255+.5),floor(LIGHT[2]*255+.5),floor(LIGHT[3]*255+.5) return 255*16777216+b*65536+g*256+r-4294967296 end
 function Sq:getFloor() return self:floorObj() end function Sq:invalidateRenderChunkLevel(f) assert(f) Invalid=(Invalid or 0)+1 local k=math.floor(self.x/8)..','..math.floor(self.y/8)..','..RealisticBlood.Floor.frame InvSeen=InvSeen or {} if not InvSeen[k] then InvSeen[k]=true Redraws=(Redraws or 0)+1 end end FBORenderChunk={DIRTY_REDRAW=1024}
 function Sq:getObjects() local l={} if self.solid then l[1]=self:floorObj() else l[1]=obj(World.mat[self.k] or World.defaultMat) end
@@ -81,8 +85,8 @@ function Sq:getObjects() local l={} if self.solid then l[1]=self:floorObj() else
    if World.walls[d..self.k] then l[#l+1]=edgeObj({flags={cut=true,collide=true}},d) end
    for _,e in ipairs(World.edges[d..self.k] or {}) do l[#l+1]=edgeObj(e,d) end end
   if self:rugObj() then l[#l+1]=self:rugObj() end
-  for _,t in ipairs(World.things[self.k] or {}) do local o=dress(obj(nil,t.top or 0,t.flags and (t.flags.solid and "solid" or t.flags.solidtrans and "solidtrans")),t) o.class=t.class o.getProperties=function() return {get=function(_,n) return t.props and t.props[n] end,has=function(_,f) assert(f) return t.flags~=nil and t.flags[f]==true end} end l[#l+1]=o end
-  return {size=function() return #l end,get=function(_,i) return l[i+1] end} end
+  for _,t in ipairs(World.things[self.k] or {}) do l[#l+1]=thingObj(t,self) end
+  return {size=function() return #l end,get=function(_,i) return l[i+1] end,indexOf=function(_,q) for i=1,#l do if l[i]==q then return i-1 end end return -1 end} end
 function Sq:getBuilding() return World.house and World.house(self.x,self.y) or nil end
 function Sq:isStairBlockedTo() return false end
 function Sq:isSeen(i) assert(i) return World.visible end
@@ -226,8 +230,8 @@ function snap(name)
  for key,l in pairs(World.edges) do local gl="-" for _,q in ipairs(l) do if q==KINDS.glass then gl="glass" elseif q==KINDS.broken then gl="broken" end end emit("K",key,l.kind,gl) end if World.roof then emit("Q",World.roof) end
  for kk,q in pairs(squares) do if q.fo then for n,i in ipairs(q.fo.at) do local t=i.spr.tex local L=q:getLightInfo(0) if i.alpha>0 then emit("X",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,1,1,1,i.alpha,LIGHT[1],LIGHT[2],LIGHT[3],i.spr:getProperties():has('FloorOverlay') and 0 or 1,t.w/t.r[3]) end end end end
  if World.tufts then for kk,q in pairs(squares) do if World.tufts(q.x,q.y) and q.z==0 then emit("U",q.x,q.y) end end end
- for kk,n in pairs(World.rugs) do local x,y,z=string.match(kk,'^(%d+),(%d+),(%d+)') emit("J",n,x,y,z) local q=squares[kk] if q and q.ro then for _,i in ipairs(q.ro.at) do local t=i.spr.tex if i.alpha>0 then emit("I",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,1,1,1,i.alpha,1,1,1,i.spr:getProperties():has('FloorOverlay') and 0 or 1,t.w/t.r[3]) end end end end
- for kk,list in pairs(World.things) do local x,y,z=string.match(kk,'^(%d+),(%d+),(%d+)') for _,t in ipairs(list) do emit("H",t.name,x,y,z,t.how or "middle",t.alpha or 1,t.writes and 1 or 0,t.rise or t.top or 0,t.pic[3],t.pic[4]) end end
+ for kk,n in pairs(World.rugs) do local x,y,z=string.match(kk,'^(%d+),(%d+),(%d+)') emit("J",n,x,y,z) local q=squares[kk] if q and q.ro then for _,i in ipairs(q.ro.at) do local t=i.spr.tex if i.alpha>0 then emit("C",t.path,t.r[1],t.r[2],t.r[3],t.r[4],q.x,q.y,q.z,i.sx,i.sy,i.alpha,t.w/t.r[3],i.cling and 1 or 0,World.rugs[kk]) end end end end
+ for kk,list in pairs(World.things) do local x,y,z=string.match(kk,'^(%d+),(%d+),(%d+)') for _,t in ipairs(list) do emit("H",t.name,x,y,z,t.how or "middle",t.alpha or 1,t.writes and 1 or 0,t.rise or t.top or 0,t.pic[3],t.pic[4]) for _,i in ipairs(t.obj and t.obj.at or {}) do local q=i.spr.tex if i.alpha>0 then emit("C",q.path,q.r[1],q.r[2],q.r[3],q.r[4],x,y,z,i.sx,i.sy,i.alpha,q.w/q.r[3],i.cling and 1 or 0,t.name) end end end end
  for _,l in pairs(World.edges) do for _,e in ipairs(l) do local t=e.thing if t then emit("H",t.name,t.x,t.y,t.z or 0,t.how or "north",t.alpha or 1,t.writes and 1 or 0,0,t.pic[3],t.pic[4]) end end end emit("G") fire("RenderOpaqueObjectsInWorld",0,1,1,0) emit("O") fire("OnPostRender") Record=false openOut("/dev/null") end
 function die(z,delay,front) if not z.dead then z.dead=true fire("OnZombieDead",z) end run(delay or 1) z.floor=true run(0.5)
  local b=newChr("body",z.x+(z.shiftX or 0),z.y,z.angle+(z.turn or 0)) b.pose=z.pose b.z=z.z b.front=front b.fake=z.fake b.md={} for k2,v in pairs(z:getModData()) do b.md[k2]=v end z.gone=true

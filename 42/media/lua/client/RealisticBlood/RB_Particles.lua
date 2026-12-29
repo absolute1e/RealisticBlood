@@ -154,6 +154,37 @@ local function settle(m)
     return m
 end
 
+-- Furniture whose top goes on from this tile to the next one: a long table, a row of counters.
+local function sameTop(tile, dx, dy)
+    local next = RB.tile(tile.x + dx, tile.y + dy, tile.z)
+    return next.box and next.box.on and math.abs(next.box.top - tile.box.top) < 0.03 and next or nil
+end
+
+-- A mark of radius r on top of furniture is moved off its edges, but not off the one where the next piece of it begins.
+local function keepOn(tile, x, y, r)
+    local b = tile.box
+    local rx, ry = min(r, (b.x1 - b.x0) / 2), min(r, (b.y1 - b.y0) / 2)
+    if not sameTop(tile, -1, 0) then x = max(tile.x + b.x0 + rx, x) end
+    if not sameTop(tile, 1, 0) then x = min(tile.x + b.x1 - rx, x) end
+    if not sameTop(tile, 0, -1) then y = max(tile.y + b.y0 + ry, y) end
+    if not sameTop(tile, 0, 1) then y = min(tile.y + b.y1 - ry, y) end
+    return x, y
+end
+
+-- What a mark at a height lies on: the furniture of its tile, and that beside it if it reaches over there.
+local function thingsUnder(tile, x, y, r)
+    if not tile.box or not tile.box.on then return nil end
+    local list = { { x = tile.x, y = tile.y, kind = Floor.THING, name = tile.box.on } }
+    for i = 1, 4 do
+        local dx, dy = i == 1 and -1 or i == 2 and 1 or 0, i == 3 and -1 or i == 4 and 1 or 0
+        if floor(x + dx * r) == tile.x + dx and dx ~= 0 or floor(y + dy * r) == tile.y + dy and dy ~= 0 then
+            local next = sameTop(tile, dx, dy)
+            if next then list[#list + 1] = { x = next.x, y = next.y, kind = Floor.THING, name = next.box.on } end
+        end
+    end
+    return list
+end
+
 -- A mark lying at (x, y), pointing along (dx, dy). along: half its length; the size and direction are the nearest there are.
 local function lay(name, tile, x, y, along, dx, dy, height, born, shape)
     local def = MARKS[name]
@@ -170,6 +201,7 @@ local function lay(name, tile, x, y, along, dx, dy, height, born, shape)
         along = half, across = across, dx = dx, dy = dy, flip = 1, height = height, born = born }
     -- It has its final look from the moment it lands: blood on the floor does not spread or change any more until it dries.
     m.appear = 0
+    if height then m.onto = thingsUnder(tile, x, y, half) end
     RB.setTimes(m, m.small)
     if name == "seam" then return Store.add(m) end      -- runs along with the puddle
     return settle(m)
@@ -191,7 +223,8 @@ function Drops.restore(name, m)
     m.size, m.along, m.across = Floor.size(name, m.along)
     m.dir, m.dx, m.dy = Floor.direction(name, m.dx, m.dy)
     if not m.height then m.x, m.y = Floor.toPixel(m.x, m.y) end
-    settle(m)
+    m.restored = true
+    return settle(m)
 end
 
 -- Where many small marks lie already a new one melts into one of them. Returns true if it did.
@@ -211,7 +244,7 @@ end
 
 -- A small drop lying on the floor. It flew along (vx, vy); height: lies on furniture.
 local function addSpot(tile, x, y, size, vx, vy, height)
-    if not shows(tile) then return end
+    if not height and not shows(tile) then return end
     local speed = sqrt(vx * vx + vy * vy)
     local long = speed > 1.1
     local r = RB.rnd(0.10, 0.17) * size
@@ -220,7 +253,7 @@ local function addSpot(tile, x, y, size, vx, vy, height)
     if Drops.melt(tile, nil, x, y, 0) then return end
     local dx, dy
     if long then dx, dy = vx / speed, vy / speed else dx, dy = anyWay() end
-    if not height then x, y = RB.keepOff(tile, x, y, r * 0.6) end
+    if height then x, y = keepOn(tile, x, y, r) else x, y = RB.keepOff(tile, x, y, r * 0.6) end
     local m = lay(long and "streak" or "drop", tile, x, y, long and r * min(1.7, 1.05 + speed * 0.12) or r, dx, dy, height)
     m.over = pool ~= nil
 end
@@ -231,7 +264,7 @@ end
 -- less than 0: one of the last blow, which must be seen however much lies there.
 local lastDab, sameDab = nil, 0
 local function addDab(tile, x, y, vx, vy, height, how)
-    if not shows(tile) then return end
+    if not height and not shows(tile) then return end
     local pool = not height and RB.Pools.at(x, y, tile.z)
     if pool and not RB.Pools.isDry(pool) then return end
     local speed, few = sqrt(vx * vx + vy * vy), how == "few"
@@ -239,7 +272,7 @@ local function addDab(tile, x, y, vx, vy, height, how)
     if not (line and how < 0) and Drops.melt(tile, nil, x, y, 0) then return end
     if line then
         how = math.abs(how)
-        if not height then x, y = RB.keepOff(tile, x, y, how * 0.5) end
+        if height then x, y = keepOn(tile, x, y, how * 0.8) else x, y = RB.keepOff(tile, x, y, how * 0.5) end
         local m = lay("line", tile, x, y, how, vx / speed, vy / speed, height, nil, shapeApart("line", tile, x, y, Floor.shapes("line")))
         m.over = pool ~= nil
         return
@@ -261,7 +294,7 @@ local function addDab(tile, x, y, vx, vy, height, how)
         local a = math.atan2(vy, vx) + RB.bell() * 0.7
         dx, dy = cos(a), sin(a)
     end
-    if not height then x, y = RB.keepOff(tile, x, y, along * 0.6) end
+    if height then x, y = keepOn(tile, x, y, along) else x, y = RB.keepOff(tile, x, y, along * 0.6) end
     local m = lay(name, tile, x, y, along, dx, dy, height, nil, shapeApart(name, tile, x, y, Floor.shapes(name)))
     m.over = pool ~= nil
 end
@@ -283,6 +316,40 @@ function Drops.speck(x, y, tz, dx, dy, born)
     local tile = RB.tile(floor(x), floor(y), tz)
     if not tile.solid or not shows(tile) or Drops.melt(tile, nil, x, y, 0) then return end
     lay("speck", tile, x, y, 0.31, dx, dy, nil, born)
+end
+
+-- What of a burst comes down on furniture: a scatter of dots and some drops and streaks on top of it. The burst itself lies on the floor, also under the table.
+local HIGHEST = 0.45      -- blood of a burst does not get on top of anything higher
+local function onThings(home, x, y, dx, dy, born)
+    local last = nil
+    for i = -1, 1 do
+        local px, py = x + dx * i * 0.5, y + dy * i * 0.5
+        local tile = RB.tile(floor(px), floor(py), home.z)
+        local b = tile.box
+        if b and b.on and tile ~= last and b.top < HIGHEST and (tile == home or not RB.blocked(home, tile) or Shapes.reach(home, tile.x, tile.y)) then
+            last = tile
+            local height = tile.z + b.top
+            if RB.chance(0.7) and not Drops.melt(tile, nil, px, py, 0) then
+                local sx, sy = keepOn(tile, px, py, 0.24)
+                lay("speck", tile, sx, sy, 0.31, dx, dy, height, born)
+            end
+            for _ = 1, 1 + ZombRand(3) do
+                if not Drops.melt(tile, nil, px, py, 0) then
+                    local long = RB.chance(0.5)
+                    local sx, sy = keepOn(tile, px + RB.bell() * 0.5, py + RB.bell() * 0.5, long and 0.15 or 0.1)
+                    lay(long and "streak" or "drop", tile, sx, sy, long and RB.rnd(0.12, 0.2) or RB.rnd(0.08, 0.15), dx + RB.bell() * 0.4, dy + RB.bell() * 0.4, height, born)
+                end
+            end
+        end
+    end
+end
+
+-- A drop on the side of furniture that can be seen: small, drawn out downwards.
+local function addSide(h, size)
+    local tile = h.tile
+    if Drops.melt(tile, nil, h.x, h.y, 0) then return end
+    local long = RB.chance(0.45)
+    lay(long and "streak" or "drop", tile, h.x, h.y, long and RB.rnd(0.11, 0.17) or RB.rnd(0.08, 0.14) * size, 1 + RB.bell() * 0.3, 1 + RB.bell() * 0.3, h.z)
 end
 
 local CROWDED = 14    -- large marks lying over each other on the same place
@@ -311,6 +378,7 @@ function Drops.fan(name, home, x, y, dx, dy, born)
         if n >= CROWDED then Store.remove(old) end
     end
     lay(name, tile, x, y, 1, dx, dy, nil, born)
+    onThings(home, x, y, dx, dy, born)
 end
 
 -- A large splash on the floor. It stays when it is dry.
@@ -363,7 +431,7 @@ local function arrive(p)
     local what, tile = h.what, h.tile
     if what == "gone" then return end
     if p.kind == "flesh" then
-        if what == "top" then layFlesh(p, tile, h.x, h.y, h.z)
+        if what == "top" then layFlesh(p, tile, h.x, h.y, tile.box and tile.box.on and h.z or nil)
         elseif what ~= "water" then
             local ground = tile.solid and tile or RB.groundBelow(h.x, h.y, tile.z)
             if ground and ground.solid then layFlesh(p, ground, h.x, h.y) end
@@ -374,8 +442,12 @@ local function arrive(p)
     elseif what == "vehicle" then RB.stainVehicle(h.who, h.x, h.y, h.z)
     elseif p.role == "show" then return
     elseif what == "floor" or what == "top" then
-        local height = what == "top" and h.z or nil
+        -- where the shape of a thing is not known (other mods) the blood goes on down to the floor
+        local height = what == "top" and tile.box and tile.box.on and h.z or nil
+        if what == "top" and not height and not tile.solid then return end
         if p.dab then addDab(tile, h.x, h.y, p.vx, p.vy, height, p.dab) else addSpot(tile, h.x, h.y, p.size, p.vx, p.vy, height) end
+    elseif what == "face" and h.thing then
+        if RB.chance(RB.wallAmount()) and tile.box and tile.box.on then addSide(h, p.size) end
     elseif what == "face" and RB.wallsEnabled() and RB.chance(RB.wallAmount()) then
         local along = h.axis == 1 and p.vy or p.vx
         local up = (p.vz - 2 * Path.FALL * h.t) * Shapes.METRES

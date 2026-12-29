@@ -1,5 +1,6 @@
 -- What blood lands on: the floor material of a tile and the solid things standing on it.
 require "RealisticBlood/RB_Core"
+require "RealisticBlood/RB_Things"
 
 local RB = RealisticBlood
 
@@ -24,10 +25,41 @@ RB.MATERIALS = {
 }
 RB.MATERIALS.BrokenGlass = RB.MATERIALS.Ceramic
 
+-- Rugs, carpets and door mats: objects of their own that lie on the floor. The game gives the same property to trash and broken glass.
+function RB.isRug(object, props)
+    if props:get("MoveType") ~= "FloorRug" then return false end
+    local sprite = object:getSprite()
+    local name = sprite and sprite:getName()
+    return name ~= nil and not string.find(name, "trash", 1, true) and not string.find(name, "glass", 1, true)
+end
+
 local TREE = { x0 = 0.38, x1 = 0.62, y0 = 0.38, y1 = 0.62, top = 2, low = 0, closed = true, rough = true, open = true }
 
--- Floor material and the box of the tallest solid object of a tile. All objects are looked at, so a rug
--- on a wooden floor counts as carpet.
+-- The measured shape of a piece of furniture by the name of its sprite, nil if there is none (walls, things of other mods).
+local digits, known = {}, {}
+do
+    local all = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    for i = 1, #all do digits[string.sub(all, i, i)] = i - 1 end
+end
+
+function RB.shapeOf(name)
+    if not name then return nil end
+    local s = known[name]
+    if s == nil then
+        s = false
+        local set, id = string.match(name, "^(.*)_(%d+)$")
+        local codes = set and RB.THINGS.sets[set]
+        if codes then
+            local i = tonumber(id) * 2
+            local a, b = digits[string.sub(codes, i + 1, i + 1)], digits[string.sub(codes, i + 2, i + 2)]
+            if a and b then s = RB.THINGS.shapes[a * 62 + b + 1] or false end
+        end
+        known[name] = s
+    end
+    return s or nil
+end
+
+-- Floor material and the box of the tallest solid object of a tile. All objects are looked at, so a rug-- on a wooden floor counts as carpet.
 function RB.readSurface(tile, square)
     local name, box = nil, nil
     local objects = square:getObjects()
@@ -39,10 +71,21 @@ function RB.readSurface(tile, square)
             -- the game forgot some floors of tiles: floors_interior_tilesandwood_01_32 to 39
             if not name and props:get("Material") == "Brick" and props:get("MoveType") == "FloorTile" then name = "Tiles" end
             -- rugs have no material for footsteps
-            if props:get("MoveType") == "FloorRug" then name = "Carpet" end
+            if RB.isRug(object, props) then name = "Carpet" end
             local isTable = object:isTableSurface()
             local solid = props:has(IsoFlagType.solid)
-            if isTable or solid or props:has(IsoFlagType.solidtrans) then
+            local heavy = isTable or solid or props:has(IsoFlagType.solidtrans)
+            local sprite = object:getSprite()
+            local shape = sprite and RB.shapeOf(sprite:getName())
+            if shape then
+                local top = shape[5] / 64
+                if not box or top > box.top then
+                    -- on: blood can lie on it (RB_Floor hangs it there). light: a chair, blood on the floor takes no notice of it.
+                    local through = shape[6] == 1
+                    box = { x0 = shape[1] / 16, x1 = shape[2] / 16, y0 = shape[3] / 16, y1 = shape[4] / 16, top = top, low = through and top - 0.06 or 0, round = shape[7] == 1, on = sprite:getName(),
+                        closed = heavy and (solid or object:getContainer() ~= nil), light = not heavy }
+                end
+            elseif heavy then
                 local top = object:getSurfaceOffsetNoTable() / 96
                 -- Tall furniture usually has no surface height of its own.
                 if top <= 0.02 then top = solid and 0.72 or 0.36 end

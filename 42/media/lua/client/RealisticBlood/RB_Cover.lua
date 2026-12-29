@@ -62,7 +62,7 @@ local function standing(object, sprite, props)
     if props:has(IsoFlagType.solidfloor) or props:has(IsoFlagType.WallOverlay) or props:has(IsoFlagType.FloorOverlay) or props:get("MoveType") == "FloorRug" then return nil end
     local name = sprite:getName()
     local window, door = instanceof(object, "IsoWindow"), instanceof(object, "IsoDoor")
-    if not (window or object:getWindRenderEffects() ~= nil or name and marked(name) or door and props:has(IsoFlagType.doorTrans)) then return nil end
+    if not (window or object:getWindRenderEffects() ~= nil or name and marked(name) or door and props:has("doorTrans")) then return nil end      -- a property by name, not a flag
     local kind = object:getType()
     if kind == IsoObjectType.curtainS then return "south" elseif kind == IsoObjectType.curtainE then return "east" end
     local west, north = STAIRS_W[kind], STAIRS_N[kind]

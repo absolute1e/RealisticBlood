@@ -19,7 +19,7 @@ local LONGEST = 3         -- seconds
 --   "floor", "water"   on the ground
 --   "top"              on furniture, at height z
 --   "face"             on a side that can be seen: axis 1 looks east (x is fixed), axis 2 south (y is fixed). bottom, top, from, to:
---                      ends of the surface. wall, rough. drip: blood falls off at the bottom, hang: it stops there. small: a post or wire.
+--                      ends of the surface. thing: the side of furniture. wall, rough. drip: blood falls off at the bottom, hang: it stops there. small: a post or wire.
 --   "back"             on a side turned away from the camera
 --   "person", "vehicle"   who
 --   "gone"             nowhere
@@ -107,13 +107,22 @@ local function box(r, tile, b, x, y, z, vx, vy, vz, t0, t1)
     local h = z + vz * a0 - FALL * a0 * a0
     if h >= top then
         local land = (vz + sqrt(max(0, vz * vz + 4 * FALL * (z - top)))) / (2 * FALL)
-        if land < a1 then return stop(r, "top", land, x + vx * land, y + vy * land, top, tile) end
+        if land < a1 then
+            local lx, ly = x + vx * land, y + vy * land
+            if b.round then
+                -- past the edge of a round table
+                local px, py = (lx - x0) / (x1 - x0) * 2 - 1, (ly - y0) / (y1 - y0) * 2 - 1
+                if px * px + py * py > 1 then return nil end
+            end
+            return stop(r, "top", land, lx, ly, top, tile)
+        end
         return nil
     end
     if side == 0 or (b.low > 0 and h < low) then return nil end
     local ex, ey = x + vx * a0, y + vy * a0
     local back
     if side == 1 then back = vx < 0 else back = vy < 0 end
+    r.thing = b.on ~= nil
     surface(r, side, tile.z + max(0, b.low), top, side == 1 and y0 or x0, side == 1 and y1 or x1, false, b.rough == true, b.low > 0, false, false)
     return stop(r, back and "face" or "back", a0, side == 1 and x1 or ex, side == 1 and ey or y1, h, tile)
 end
@@ -142,7 +151,7 @@ end
 -- Follows blood that starts at (x, y, z) on the tile home with a speed in tiles and levels a second.
 -- source: whom it comes from. solidOnly: leaves out people, vehicles, furniture and see-through fences. Fills r and returns it.
 function Path.trace(r, home, x, y, z, vx, vy, vz, source, solidOnly)
-    r.who, r.small = nil, false
+    r.who, r.small, r.thing = nil, false, false
     local tile, t = home, 0
     local stepX, stepY = vx > 0 and 1 or -1, vy > 0 and 1 or -1
     for _ = 1, 40 do
@@ -163,7 +172,7 @@ function Path.trace(r, home, x, y, z, vx, vy, vz, source, solidOnly)
         end
         local te = min(tn, tf)
         if not solidOnly then
-            if tile.box and tile ~= home and box(r, tile, tile.box, x, y, z, vx, vy, vz, t, te) then return r end
+            if tile.box and (tile ~= home or tile.box.on) and box(r, tile, tile.box, x, y, z, vx, vy, vz, t, te) then return r end
             RB.occupants(tile)
             if tile.people and person(r, tile, x, y, z, vx, vy, vz, t, te, source) then return r end
             if tile.vehicle then

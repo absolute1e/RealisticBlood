@@ -6,7 +6,18 @@ NOFLOOR=0
 # In the depth maps of the game the face of a wall is this much nearer (as x + y + 2z) than the edge of its tile, and a window. 0: no walls in the way.
 WALL_NEAR,WINDOW_NEAR=.146,.255
 TEX={}
+# The depth map of a tile of the game (tools/portable/things/depth_NAME.png, made by things_depth.py), as x + y + 2z from the corner of the tile; nan where there is none.
+DM={}
+def depthmap(n):
+    if n not in DM:
+        p='../portable/things/depth_%s.png'%n; DM[n]=None
+        if os.path.exists(p): a=np.asarray(Image.open(p)).astype(float); DM[n]=np.where(a[...,3]>0,(255-a[...,2])/63.75,np.nan)
+    return DM[n]
 TP={}
+def version(t):
+    # the sheets of a test build (tools/portable/build-X), for pictures of an older version; P: those of the mod now
+    d='../../42' if t=='P' else '../portable/build-%s/RealisticBlood/42'%t
+    if os.environ.get('MODDIR')!=d: os.environ['MODDIR']=d; TEX.clear(); TP.clear()
 def tex(p):
     if p not in TEX:
         if p.startswith('thing/'):
@@ -117,8 +128,25 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True,prob
         if X0>=X1 or Y0>=Y1: return None
         qx=wx[Y0:Y1,X0:X1]-PX; qy=wy[Y0:Y1,X0:X1]-PY; ins=(qx>=0)&(qx<sw)&(qy>=0)&(qy<sh)
         return (slice(Y0,Y1),slice(X0,X1)),T[np.clip(np.floor(qy).astype(int),0,sh-1),np.clip(np.floor(qx).astype(int),0,sw-1)]*ins[...,None]
-    def things(writes):
-        # writes: the game puts their depth in. The others come after everything solid and leave none behind.
+    def cling(name,x,y,z,D):
+        # what hangs on a thing, right after it: with the depth of the thing it is seen just where that is; with that of the floor it is below the surface and lost
+        for l in L:
+            if l[0]!='C' or l[-1]!=name or tuple(map(float,l[6:9]))!=(x,y,z): continue
+            u,v,w,h=map(float,l[2:6]); sx,sy,a,zm,own=map(float,l[9:14])
+            if not own: continue
+            PX=(x-y)*64-64+sx; PY=(x+y)*32-192-z*192+sy; X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+w*zm-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+h*zm-cy)*k+H/2)+2)
+            if X0>=X1 or Y0>=Y1: continue
+            if l[1] not in TP: TP[l[1]]=np.asarray(tex(l[1])).astype(float)
+            T=TP[l[1]]; qx=(wx[Y0:Y1,X0:X1]-PX)/zm; qy=(wy[Y0:Y1,X0:X1]-PY)/zm; ins=(qx>=0)&(qx<w)&(qy>=0)&(qy<h)
+            dx=np.floor(wx[Y0:Y1,X0:X1]-((x-y)*64-64)).astype(int); dy=np.floor(wy[Y0:Y1,X0:X1]-((x+y)*32-192-z*192)).astype(int); inside=(dx>=0)&(dx<128)&(dy>=0)&(dy<256)
+            d=np.where(inside,D[np.clip(dy,0,255),np.clip(dx,0,127)],np.nan)+x+y+2*z; ins&=np.isfinite(d)&(np.nan_to_num(d,nan=-1e9)>=Z[Y0:Y1,X0:X1]-1e-6)
+            t=T[np.clip(np.floor(qy+v).astype(int),0,2047),np.clip(np.floor(qx+u).astype(int),0,2047)]*ins[...,None]*a; rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-t[...,3:]/255)+t[...,:3]
+            if probe is not None: probe['laid'][Y0:Y1,X0:X1]+=t[...,3]/255
+    def mapped(name,at,x,y,z):
+        D=depthmap(name)
+        if D is None: return None
+        dx=np.floor(wx[at]-((x-y)*64-64)).astype(int); dy=np.floor(wy[at]-((x+y)*32-192-z*192)).astype(int); return D[np.clip(dy,0,255),np.clip(dx,0,127)]+x+y+2*z
+    def things(writes):        # writes: the game puts their depth in. The others come after everything solid and leave none behind.
         for l in sorted((l for l in L if l[0]=='H'),key=lambda l:float(l[2])+float(l[3])+6*float(l[4])):
             if (float(l[7])==1)!=writes: continue
             x,y,z=map(float,l[2:5]); how=l[5]; al=float(l[6]); top=float(l[8])/96; got=sprite(l[1],x,y,z,float(l[9]),float(l[10]))
@@ -131,16 +159,20 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True,prob
             elif how=='opened': row=2*x-p      # a door in the north wall that stands open: along the west side of the tile
             else: row=np.full(p.shape,x+y+1.)
             if how=='middle' and top>0: row=np.clip(Q/32+6*(z+top),x+y,x+y+1)
-            d=row+2*(row*32-Q)/192; A=t[...,3]/255*al*(d>=Z[at]-1e-6)
+            d=row+2*(row*32-Q)/192; m=mapped(l[1],at,x,y,z)
+            if m is not None: d=np.where(np.isfinite(m),m,-1e9)
+            A=t[...,3]/255*al*(d>=Z[at]-1e-6)
             rgb[at]=rgb[at]*(1-A[...,None])+t[...,:3]*A[...,None]
             if writes: q=A>.3; Z[at]=np.where(q,np.maximum(Z[at],d),Z[at])
+            if m is not None: cling(l[1],x,y,z,depthmap(l[1]))
             if probe is not None and not(l[1].startswith('walls_') and al==1): q=(t[...,3]>170)&(A>0); probe['thing'][at]|=q
     if probe is not None: probe['thing']=np.zeros((H,W),bool); probe['blood']=np.zeros((H,W)); probe['laid']=np.zeros((H,W))
     pieces('X')
     for l in sorted((l for l in L if l[0]=='J'),key=lambda l:float(l[2])+float(l[3])):
         ox_,oy_=next(map(int,q.split()[3:5]) for q in open('../portable/things/things.txt') if q.split()[0]==l[1]); at,t=sprite(l[1],float(l[2]),float(l[3]),float(l[4]),ox_,oy_); A=t[...,3:]/255*(Z[at]<=(gx+gy)[at]+.02)[...,None]; rgb[at]=rgb[at]*(1-A)+t[...,:3]*A
-    before=rgb.copy(); pieces('I')
-    if probe is not None: probe['laid']=np.abs(rgb-before).sum(-1)
+        D=depthmap(l[1]); q=mapped(l[1],at,*map(float,l[2:5]))
+        if D is not None:
+            on=(A[...,0]>.3)&np.isfinite(q); Z[at]=np.where(on,np.maximum(Z[at],np.nan_to_num(q,nan=-1e9)),Z[at]); cling(l[1],*map(float,l[2:5]),D)
     things(True)
     for l in L:
         if l[0]!='V': continue        # what has become a part of a wall

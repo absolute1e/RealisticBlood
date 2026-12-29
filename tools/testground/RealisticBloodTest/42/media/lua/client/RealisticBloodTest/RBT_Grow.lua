@@ -14,7 +14,7 @@ end
 local listening = nil
 local function listen()
     local R = RealisticBlood
-    if not R or not R.Corpses or not R.Corpses.died or not R.Pools or not R.Pools.grows or listening == R.Corpses then return end
+    if not R or not R.Corpses or not R.Corpses.died or listening == R.Corpses then return end
     listening = R.Corpses
     local died = R.Corpses.died
     R.Corpses.died = function(zombie, death)
@@ -39,7 +39,7 @@ local function look(w)
         T.log(string.format("PUDDLE %d taken away after %.0f s", w.n, R.now - w.from))
         return false
     end
-    if R.Pools.grows(p) then return true end
+    if R.now < p.born + p.grow and not (R.Pools.grows and not R.Pools.grows(p)) then return true end
     T.log(string.format("PUDDLE %d %s after %.1f s of planned %.0f | weapon %s | wound %s, %s", w.n, p.full and "stopped at frame " .. p.full .. " of 14" or "whole", R.now - w.from, w.planned, w.weapon,
         tostring(d.class), tostring(d.part)))
     return false

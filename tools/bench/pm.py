@@ -4,7 +4,8 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image,ImageDraw,ImageFont
 import comp4
-def one(a): return a,comp4.render('shots/pm_%s_%s_%d.txt'%a,size=(330,210),scale=1.7,center=(100.35,100.35))
+def one(a):
+    comp4.version(a[0]); return a,comp4.render('shots/pm_%s_%s_%d.txt'%a,size=(330,210),scale=1.7,center=(100.35,100.35))
 if __name__=='__main__':
     if sys.argv[1]=='check':
         J=[(t,s,i) for t in 'MP' for s in ('11','12','13','21','22','23','31','32','33') for i in range(1,9)]
