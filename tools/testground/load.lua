@@ -19,4 +19,7 @@ go({[2800]="game"}) R.Render.lying=ground local n=0 for _,l in ipairs(logs) do i
 ok("a stall of the mod is told from one of the game",n==3 and told("most of it in the mod 2, the control 0, the game 1"),n) print("     "..tostring(told("LONG FRAME"))) print("     "..tostring(told("LOAD bloody wall, ALL")))
 -- left in the middle
 T.startLoad() for i=1,1500 do frame() end T.active=function() return false end frame() ok("left in the middle: put back as well",not T.loadText() and R.rnd==rnd and R.Meter.lap==lap)
+-- without the blood mod: only the empty wall, a minute
+T.active=function() return true end local start,probe=T.startLoad,nil T.startLoad=function() RealisticBlood=nil start(probe) RealisticBlood=R end local _,g=go({[1500]="game"}) ok("without the blood mod: the empty wall for 60 s and nothing else",g>3000 and g<4500 and said[1]=="LoadDone" and told("blood mod none") and told("LOAD empty wall, ALL") and told("LOAD empty wall 55-60 s") and not told("LOAD shots") and told("most of it in the mod 0, the control 0, the game 1"),g)
+probe=false go({[1500]="game"}) ok("the same without the control",told("control 0 rounds") and told("LOAD empty wall, ALL") and told("the control 0, the game 1") and said[1]=="LoadDone")
 print(bad==0 and "ok   load" or "FAIL "..bad.." of load")

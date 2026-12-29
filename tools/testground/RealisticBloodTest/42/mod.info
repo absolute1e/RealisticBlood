@@ -1,6 +1,6 @@
 name=Realistic Blood Test Ground
 id=RealisticBloodTest
 description=Only for testing the mod Realistic Blood. Adds a challenge with a test ground: clean floors of every kind, walls, a fence, a window, stairs, a car, and a menu for zombies and weapons. It does nothing in any other game.
-modversion=1.5
+modversion=1.6
 versionMin=42.20
 loadModAfter=RealisticBlood

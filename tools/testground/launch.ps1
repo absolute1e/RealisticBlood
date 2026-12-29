@@ -1,7 +1,8 @@
 # Starts the game with the test ground and waits until it is built and the zombies stand there. Never closes the game, never starts a second one, opens no other window.
 #   launch.ps1            only says what it would do
 #   launch.ps1 -Go        does it: installs the test ground, adds it to the list of mods, leaves the mark, starts the game through Steam
-param([switch]$Go, [int]$Minutes = 9)
+#   launch.ps1 -Go -NoBlood    the same with the blood mod taken out of the list of mods (the list as it was is kept in tools/portable/backup)
+param([switch]$Go, [switch]$NoBlood, [int]$Minutes = 9)
 $ErrorActionPreference = 'Stop'
 $root = 'C:\RealisticBlood'
 $zomboid = Join-Path $env:USERPROFILE 'Zomboid'
@@ -15,7 +16,9 @@ function Test-Game { [bool](Get-Process ProjectZomboid64 -ErrorAction SilentlyCo
 if (Test-Game) { 'GAME IS RUNNING: nothing done. The friend has to close it first.'; exit 2 }
 $text = [IO.File]::ReadAllText($list)
 $has = $text -match '(?m)^\s*mod\s*=\s*\\?RealisticBloodTest\s*,'
-if ($text -notmatch '(?m)^(\s*)mod\s*=\s*(\\?)RealisticBlood\s*,') { 'The blood mod is not in the list of mods, nothing done.'; exit 3 }
+$blood = '(?m)^\s*mod\s*=\s*\\?RealisticBlood\s*,[^\S\r\n]*\r?\n'
+if ($NoBlood -and -not $has) { 'The test ground is not in the list of mods, nothing done.'; exit 3 }
+if (-not $NoBlood -and $text -notmatch $blood) { 'The blood mod is not in the list of mods, nothing done.'; exit 3 }
 "the list of mods has the test ground: $has; installed: $(Test-Path $to)"
 if (-not $Go) { 'ready, start with -Go'; exit 0 }
 
@@ -32,6 +35,12 @@ foreach ($f in Get-ChildItem $from -Recurse -File) {
 if (-not $has) {
     $line = [regex]::Match($text, '(?m)^\s*mod\s*=\s*\\?RealisticBlood\s*,[^\S\r\n]*\r?\n').Value
     [IO.File]::WriteAllText($list, $text.Replace($line, $line + ($line -replace 'RealisticBlood', 'RealisticBloodTest')), (New-Object Text.UTF8Encoding($false)))
+}
+
+if ($NoBlood -and $text -match $blood) {
+    Copy-Item $list "$keep\with_blood_$(Get-Date -Format yyyyMMdd_HHmmss).txt"
+    [IO.File]::WriteAllText($list, [regex]::Replace($text, $blood, ''), (New-Object Text.UTF8Encoding($false)))
+    'the blood mod was taken out of the list of mods'
 }
 
 if (Test-Game) { 'The game was started meanwhile, no mark left.'; exit 2 }

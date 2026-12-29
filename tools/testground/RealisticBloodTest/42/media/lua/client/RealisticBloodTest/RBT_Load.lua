@@ -10,7 +10,8 @@ local function now() return getTimestampMs() end
 
 local EMPTY, SHOTS, EVERY, LOOK, AFTER = 15, 15, 500, 60, 10     -- seconds before, shots, milliseconds between them, seconds to look at it, seconds when it is clean again
 local LONG = 20              -- milliseconds: such a frame gets a line of its own
-local MOST_LINES = 60
+local MOST_LINES = 400
+local BARE = 60              -- seconds of the empty wall when the blood mod is switched off: nothing else is possible then
 local BLOCK = 5              -- seconds, for the lines in between
 
 local SECTIONS = { "logic", "lists", "marks", "puddles", "bodies", "particles" }
@@ -58,7 +59,7 @@ local quads = 0
 local heard = nil
 
 local function listen(on)
-    local M = RealisticBlood.Meter
+    local M = RealisticBlood and RealisticBlood.Meter
     if on and not heard then
         heard = { start = M.start, lap = M.lap, frame = M.frame }
         M.start = function()
@@ -170,18 +171,20 @@ function T.stopLoad(why)
     T.log("LOAD " .. why)
 end
 
-function T.startLoad()
+-- probe: false leaves the control out, then only the time of the whole frame is measured.
+function T.startLoad(probe)
     local RB = RealisticBlood
-    if not (RB and RB.Effects and RB.Effects.hit and RB.Meter and RB.Meter.lap and RB.tile) then return T.say("LoadNoMod") end
+    local bare = not RB
+    if not bare and not (RB.Effects and RB.Effects.hit and RB.Meter and RB.Meter.lap and RB.tile) then return T.say("LoadNoMod") end
     T.stopLoad("begins anew")
     T.stopSeries()
     T.clear()
     local plot = nil
     for _, p in ipairs(T.plots) do if p.id == "wall" then plot = p end end
     T.go(plot)
-    weigh()
-    load = { plot = plot, shots = 0, lines = {}, count = 0, last = nil, began = now() }
-    listen(true)
+    if probe == false then rounds = 0 else weigh() end
+    load = { plot = plot, shots = 0, lines = {}, count = 0, last = nil, began = now(), bare = bare, plain = probe == false }
+    if not bare then listen(true) end
     T.log(string.format("LOAD begins | blood mod %s | mode %s | clock %.0f | control %d rounds", T.bloodVersion(), T.mode(), now(), rounds))
     phase("empty wall")
 end
@@ -189,13 +192,19 @@ end
 -- What is written on the screen while it runs.
 function T.loadText()
     if not load then return nil end
-    local all = EMPTY + SHOTS * EVERY / 1000 + LOOK + AFTER
+    local all = load.bare and BARE or EMPTY + SHOTS * EVERY / 1000 + LOOK + AFTER
     return T.text("Load", tostring(max(0, floor(all - (now() - load.began) / 1000))))
 end
 
 local function step()
     local gone = (now() - load.since) / 1000
-    if load.name == "empty wall" then
+    if load.bare then
+        if gone >= BARE then
+            phase("end")
+            T.stopLoad("done")
+            T.say("LoadDone")
+        end
+    elseif load.name == "empty wall" then
         if gone >= EMPTY then
             sameChance(true)
             phase("shots")
@@ -246,9 +255,11 @@ Events.OnPostRender.Add(function()
     end
     for i = 1, #SECTIONS do spent[SECTIONS[i]] = 0 end
     load.last = t
-    local a = now()
-    control()
-    load.probe = now() - a
+    if not load.plain then
+        local a = now()
+        control()
+        load.probe = now() - a
+    end
     step()
 end)
 

@@ -88,16 +88,94 @@ Events.OnFETick.Add(function()
     if not went then T.log("FAILED to start by itself: " .. tostring(err) .. ". New Game, Challenges, " .. T.gameMode) end
 end)
 
+---------------------------------------------------------------- measuring without anybody at the computer
+
+-- auto.ps1 leaves one more file with one line: the time, then "wait=150 control=on quit=2" (seconds from the ground being ready to "Load", whether the control runs, seconds
+-- from its end to leaving the game). Without this file nothing below happens.
+local LOAD = "autoload.txt"
+local CLICK = 20000               -- milliseconds from the end of loading to going into the world
+
+local function orders()
+    local store = getModStorage()
+    if not store:exists(LOAD) then return nil end
+    local reader = store:reader(LOAD)
+    local line = reader and reader:readLine() or ""
+    if reader then reader:close() end
+    local age = getTimestampMs() - (tonumber(string.match(line, "^%d+") or "") or 0)
+    if age < -60000 or age > FRESH then return nil end
+    return { wait = tonumber(string.match(line, "wait=(%d+)") or "") or 150, quit = tonumber(string.match(line, "quit=(%d+)") or "") or 2, control = not string.find(line, "control=off", 1, true) }
+end
+
+-- The click after loading. While the world loads, the game keeps OnRenderTick back until its loading thread has ended, so this runs neither too early nor beside it. Then the
+-- game goes on from the loading screen the way it does after a click: to the state the loading screen itself names as the next one.
+local click = nil
+
+local function endClick()
+    if not click then return end
+    click = nil
+    GameWindow.doRenderEvent(false)
+end
+
+Events.OnGameTimeLoaded.Add(function()
+    local fine, wanted = pcall(function() return getModStorage():exists(BUILD) and orders() end)
+    if not (fine and wanted) then return end
+    click = {}
+    GameWindow.doRenderEvent(true)
+end)
+
+Events.OnRenderTick.Add(function()
+    if not click then return end
+    click.at = click.at or getTimestampMs() + CLICK
+    if getTimestampMs() < click.at then return end
+    endClick()
+    T.log("AUTO goes into the world without a click")
+    local fine, err = pcall(function() forceChangeState(GameLoadingState.new():redirectState()) end)
+    if not fine then T.log("AUTO FAILED: " .. tostring(err)) end
+end)
+
+Events.OnGameStart.Add(endClick)
+
+local auto = nil
+
+Events.OnTick.Add(function()
+    if not auto then return end
+    local now = getTimestampMs()
+    if auto.quitAt then
+        if now < auto.quitAt then return end
+        auto = nil
+        T.log("AUTO leaves the game")
+        -- the same as "Quit to desktop" of the menu
+        setGameSpeed(1)
+        pauseSoundAndMusic()
+        setShowPausedMessage(true)
+        getCore():quitToDesktop()
+    elseif auto.runs then
+        if T.loadText() then return end
+        T.log("AUTO end")
+        auto.quitAt = now + auto.quit * 1000
+    elseif now >= auto.at then
+        auto.runs = true
+        T.startLoad(auto.control)
+    end
+end)
+
 ---------------------------------------------------------------- in the game
 
 -- Asked by the menu when the world is there: build without a question, and have everything in hand when it is done.
 function T.autoBuild()
     local fine, wanted = pcall(take, BUILD)
     if not (fine and wanted) then return false end
+    local read, plan = pcall(orders)
+    getModStorage():delete(LOAD)
     T.onBuilt = function()
         T.startSeries()
         T.say("Ready", T.keyOf("RBTest_Menu"))
         T.wake()
+        if read and plan then
+            auto = plan
+            auto.at = getTimestampMs() + auto.wait * 1000
+            T.log(string.format("AUTO waits %d s, control %s", auto.wait, auto.control and "on" or "off"))
+        end
     end
     T.build()
     return true
