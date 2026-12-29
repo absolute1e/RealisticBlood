@@ -1,5 +1,6 @@
 -- The menu, the keys (RBT_Keys), the line that says where one is, and the question before anything is built.
 require "RealisticBloodTest/RBT_Test"
+require "RealisticBloodTest/RBT_Load"
 
 local T = RealisticBloodTest
 
@@ -30,6 +31,7 @@ local function fill(context)
     end
     menu:addOption(T.text("Menu_Standard"), nil, function() T.standard() end)
     menu:addOption(T.text("Menu_Series"), nil, function() T.startSeries() end)
+    menu:addOption(T.text("Menu_Load"), nil, function() T.startLoad() end)
     menu:addOption(T.text("Menu_Next", T.keyOf("RBTest_Next")), nil, function() T.next() end)
     menu:addOption(T.text("Menu_Clear"), nil, function()
         T.clear()
@@ -87,7 +89,7 @@ Events.OnPostUIDraw.Add(function()
         lineAt = now
         local fine, text = pcall(T.hintText)
         line = fine and text or nil
-        second = T.seriesText()
+        second = T.loadText() or T.seriesText()
     end
     if line then getTextManager():DrawStringCentre(UIFont.Medium, getCore():getScreenWidth() / 2, 44, line, 1, 1, 0.75, 1) end
     if second then getTextManager():DrawStringCentre(UIFont.Medium, getCore():getScreenWidth() / 2, 70, second, 1, 0.75, 0.45, 1) end
