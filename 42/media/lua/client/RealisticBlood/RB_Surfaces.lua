@@ -38,6 +38,8 @@ function RB.readSurface(tile, square)
             name = props:get("FootstepMaterial") or name
             -- the game forgot some floors of tiles: floors_interior_tilesandwood_01_32 to 39
             if not name and props:get("Material") == "Brick" and props:get("MoveType") == "FloorTile" then name = "Tiles" end
+            -- rugs have no material for footsteps
+            if props:get("MoveType") == "FloorRug" then name = "Carpet" end
             local isTable = object:isTableSurface()
             local solid = props:has(IsoFlagType.solid)
             if isTable or solid or props:has(IsoFlagType.solidtrans) then

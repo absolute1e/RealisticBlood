@@ -9,11 +9,15 @@ TEX={}
 TP={}
 def tex(p):
     if p not in TEX:
+        if p.startswith('thing/'):
+            # sprites of the game for things with a picture: tools/portable/Grab.java takes them out, they are not in the repository
+            im=Image.open('../portable/things/'+p[6:]+'.png').convert('RGBA'); two=lambda v:1<<(v-1).bit_length(); TEX[p]=Image.new('RGBA',(two(im.width),two(im.height))); TEX[p].paste(im,(0,0)); TEX[p].info['real']=im.size
+            return TEX[p]
         # the texture of the game: its sides are rounded up to a power of two, and places in it are counted from there
         im=Image.open(os.environ.get('MODDIR','../../42')+'/'+p).convert('RGBA'); two=lambda v:1<<(v-1).bit_length(); TEX[p]=Image.new('RGBA',(two(im.width),two(im.height))); TEX[p].paste(im,(0,0))
     return TEX[p]
 COL=dict(Ceramic=(176,172,162),Wood=(133,97,62),Concrete=(118,116,110),Grass=(72,92,44),Carpet=(96,104,128),Sand=(178,158,112),Dirt=(104,82,56),Snow=(222,228,236),Gravel=(120,114,104),Metal=(130,134,140),Tiles=(38,43,47))
-def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
+def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True,probe=None):
     L=[l.split() for l in open(path)]
     if center is None:
         a=[l for l in L if l[0]=='A']; center=(float(a[-1][2]),float(a[-1][3])) if a else (100,100.5)
@@ -90,8 +94,9 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
             shape(lambda q:q.line([b,a0],fill=255,width=int(15*k)),(52,54,66),d); shape(lambda q:q.line([a0,t],fill=255,width=int(20*k)),shirt,d); shape(lambda q:q.ellipse([h[0]-r,h[1]-r,h[0]+r,h[1]+r],fill=255),skin,d)
     # the parts of the floor: each pixel belongs to one tile, whose floor is drawn last there
     wx=(px+.5-W/2)/k+cx; wy=(py+.5-H/2)/k+cy; gx=(wx/64+wy/32)/2; gy=(wy/32-wx/64)/2; ox,oy=np.floor(gx),np.floor(gy)
-    for l in L:
-        if l[0]!='X': continue
+    def pieces(kind):
+      for l in L:
+        if l[0]!=kind: continue
         u,v,w,h,tx_,ty_,tz_,sx,sy,r,g_,b,a,lr,lg,lb,*wh=map(float,l[2:]); zm=wh[1] if len(wh)>1 else 1; PX=(tx_-ty_)*64-64+sx; PY=(tx_+ty_)*32-192-tz_*192+sy
         X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+w*zm-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+h*zm-cy)*k+H/2)+2)
         if X0>=X1 or Y0>=Y1: continue
@@ -105,6 +110,38 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
             t=((T[vi,ui]*(1-fx_)+T[vi,ui+1]*fx_)*(1-fy_)+(T[vi+1,ui]*(1-fx_)+T[vi+1,ui+1]*fx_)*fy_)*ins[...,None]
         t=t*(Z[Y0:Y1,X0:X1]<=(gx+gy)[Y0:Y1,X0:X1]+.02)[...,None]
         A=t[...,3:]/255*a; rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r*lr,g_*lg,b*lb])*a
+    def sprite(name,x,y,z,ox_,oy_):
+        # a sprite of the game in its place: its colours and strength on the screen
+        T=tex('thing/'+name); sw,sh=T.info['real']; T=np.asarray(T).astype(float); PX=(x-y)*64-64+ox_; PY=(x+y)*32-192-z*192+oy_
+        X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+sw-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+sh-cy)*k+H/2)+2)
+        if X0>=X1 or Y0>=Y1: return None
+        qx=wx[Y0:Y1,X0:X1]-PX; qy=wy[Y0:Y1,X0:X1]-PY; ins=(qx>=0)&(qx<sw)&(qy>=0)&(qy<sh)
+        return (slice(Y0,Y1),slice(X0,X1)),T[np.clip(np.floor(qy).astype(int),0,sh-1),np.clip(np.floor(qx).astype(int),0,sw-1)]*ins[...,None]
+    def things(writes):
+        # writes: the game puts their depth in. The others come after everything solid and leave none behind.
+        for l in sorted((l for l in L if l[0]=='H'),key=lambda l:float(l[2])+float(l[3])+6*float(l[4])):
+            if (float(l[7])==1)!=writes: continue
+            x,y,z=map(float,l[2:5]); how=l[5]; al=float(l[6]); top=float(l[8])/96; got=sprite(l[1],x,y,z,float(l[9]),float(l[10]))
+            if not got: continue
+            at,t=got; p=wx[at]/64; Q=wy[at]
+            if how=='north': row=2*y+p
+            elif how=='west': row=2*x-p
+            elif how=='south': row=2*(y+1)+p
+            elif how=='stairsN': row=(Q-32*p+192*(z+top)+64*(y+1))/64+p
+            elif how=='opened': row=2*x-p      # a door in the north wall that stands open: along the west side of the tile
+            else: row=np.full(p.shape,x+y+1.)
+            if how=='middle' and top>0: row=np.clip(Q/32+6*(z+top),x+y,x+y+1)
+            d=row+2*(row*32-Q)/192; A=t[...,3]/255*al*(d>=Z[at]-1e-6)
+            rgb[at]=rgb[at]*(1-A[...,None])+t[...,:3]*A[...,None]
+            if writes: q=A>.3; Z[at]=np.where(q,np.maximum(Z[at],d),Z[at])
+            if probe is not None and not(l[1].startswith('walls_') and al==1): q=(t[...,3]>170)&(A>0); probe['thing'][at]|=q
+    if probe is not None: probe['thing']=np.zeros((H,W),bool); probe['blood']=np.zeros((H,W)); probe['laid']=np.zeros((H,W))
+    pieces('X')
+    for l in sorted((l for l in L if l[0]=='J'),key=lambda l:float(l[2])+float(l[3])):
+        ox_,oy_=next(map(int,q.split()[3:5]) for q in open('../portable/things/things.txt') if q.split()[0]==l[1]); at,t=sprite(l[1],float(l[2]),float(l[3]),float(l[4]),ox_,oy_); A=t[...,3:]/255*(Z[at]<=(gx+gy)[at]+.02)[...,None]; rgb[at]=rgb[at]*(1-A)+t[...,:3]*A
+    before=rgb.copy(); pieces('I')
+    if probe is not None: probe['laid']=np.abs(rgb-before).sum(-1)
+    things(True)
     for l in L:
         if l[0]!='V': continue        # what has become a part of a wall
         u,v,w,h,PX,PY,a=map(float,l[2:]); X0,X1=max(0,int((PX-cx)*k+W/2)-1),min(W,int((PX+w-cx)*k+W/2)+2); Y0,Y1=max(0,int((PY-cy)*k+H/2)-1),min(H,int((PY+h-cy)*k+H/2)+2)
@@ -131,7 +168,14 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
             if l[3]=='glass': rgb[q]=rgb[q]*.55+np.array((120,135,140))*.45
             Z[v]=np.maximum(Z,d+WINDOW_NEAR)[v]
     for l in L:
-        if l[0]=='O': windows()
+        if l[0]=='O': things(False); windows()
+        if l[0]=='Z':
+            # the depth of a thing, without its colours
+            x1,y1,x3,y3,u1,v1,u3,v3,d,cut=map(float,l[2:]); X0,X1=max(0,int((x1-cx)*k+W/2)-1),min(W,int((x3-cx)*k+W/2)+2); Y0,Y1=max(0,int((y1-cy)*k+H/2)-1),min(H,int((y3-cy)*k+H/2)+2)
+            if X0>=X1 or Y0>=Y1: continue
+            T=np.asarray(tex(l[1])); qx=(wx[Y0:Y1,X0:X1]-x1)/(x3-x1); qy=(wy[Y0:Y1,X0:X1]-y1)/(y3-y1); ins=(qx>=0)&(qx<1)&(qy>=0)&(qy<1)
+            a=T[np.clip(((v1+qy*(v3-v1))*T.shape[0]).astype(int),0,T.shape[0]-1),np.clip(((u1+qx*(u3-u1))*T.shape[1]).astype(int),0,T.shape[1]-1),3]/255
+            q=ins&(a>cut)&(d>=Z[Y0:Y1,X0:X1]-1e-6); Z[Y0:Y1,X0:X1][q]=d; continue
         if l[0]=='B': body(float(l[1]),float(l[2]),float(l[4]),float(l[5])==1,True)
         if l[0]=='Y':
             v=list(map(float,l[2:])); xs=[(q-cx)*k+W/2 for q in v[0:8:2]]; ys=[(q-cy)*k+H/2 for q in v[1:8:2]]; r,g_,b,a=v[8:12]; us=v[12:20:2]; vs=v[13:21:2]; d=v[20]
@@ -153,6 +197,7 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True):
             t=(T[vi,ui]*(1-fu)+T[vi,ui+1]*fu)*(1-fv)+(T[vi+1,ui]*(1-fu)+T[vi+1,ui+1]*fu)*fv
             A=t[...,3:]/255*a*ins[...,None]
             if depth: A=A*(d>=Z[Y0:Y1,X0:X1]-1e-6)[...,None]
+            if probe is not None and not('RB_floor' in l[1] or 'RB_trail' in l[1]): probe['blood'][Y0:Y1,X0:X1]=np.maximum(probe['blood'][Y0:Y1,X0:X1],A[...,0])
             if 'RB_haze' in l[1]:      # 774: the ground times the picture, 1: added
                 c=t[...,:3]/255*np.array([r,g_,b])*(A>0); rgb[Y0:Y1,X0:X1]=(rgb[Y0:Y1,X0:X1]*c if v[21]==774 else c*255)+rgb[Y0:Y1,X0:X1]*(1-A); continue
             if 'RB_floor' in l[1] or 'RB_trail' in l[1]: rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-A)+t[...,:3]*np.array([r,g_,b])*(A>0); continue

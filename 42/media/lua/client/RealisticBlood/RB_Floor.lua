@@ -168,7 +168,7 @@ end
 
 local function keyOf(x, y, z, axis) return (((axis or 0) * 128 + z + 32) * 1048576 + y) * 1048576 + x end
 
--- The uppermost layer of the floor: a rug lies over the boards.
+-- The uppermost layer of the floor: a rug lies over the boards. It is an object of its own and not a floor for the game, which draws it over the floor and all that hangs there.
 -- Second: whether tufts of grass stand on it. They are objects of their own, which the game draws over the floor.
 local function floorObject(square)
     local objects = square:getObjects()
@@ -177,7 +177,7 @@ local function floorObject(square)
         local object = objects:get(i)
         local props = object:getProperties()
         if props then
-            if props:has(IsoFlagType.solidfloor) or props:get("RenderLayer") == "Floor" then best = object
+            if props:has(IsoFlagType.solidfloor) or props:get("RenderLayer") == "Floor" or props:get("MoveType") == "FloorRug" then best = object
             elseif props:has(IsoFlagType.canBeRemoved) or props:has(IsoFlagType.attachedFloor) then grass = true end
         end
     end

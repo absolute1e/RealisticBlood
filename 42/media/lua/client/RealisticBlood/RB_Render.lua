@@ -1,8 +1,9 @@
 -- Draws the blood: puddles and marks under bodies and characters, flying blood in front of everything.
 require "RealisticBlood/RB_Wounds"
+require "RealisticBlood/RB_Cover"
 
 local RB = RealisticBlood
-local Shapes, Pools, Store, Floor, Meter, Faces = RB.Shapes, RB.Pools, RB.Store, RB.Floor, RB.Meter, RB.Faces
+local Shapes, Pools, Store, Floor, Meter, Faces, Cover = RB.Shapes, RB.Pools, RB.Store, RB.Floor, RB.Meter, RB.Faces, RB.Cover
 local sheets = Shapes.sheets
 local Render = {}
 RB.Render = Render
@@ -692,6 +693,9 @@ end
 
 ---------------------------------------------------------------- air
 
+-- What is in the air is worked out first and drawn after that: between the two comes the depth of the things that hide it (RB_Cover).
+local flying, flown = {}, 0
+
 -- A picture facing the camera, turned by an angle. (cx, cy): its middle in pixels of the world map.
 local function drawTurned(sheet, cell, x, y, z, cx, cy, halfW, halfH, angle, flip, r, g, b, a, lift)
     local texture = Shapes.texture(sheet)
@@ -702,11 +706,55 @@ local function drawTurned(sheet, cell, x, y, z, cx, cy, halfW, halfH, angle, fli
     local c, s = cos(angle), sin(angle)
     local ax, ay = c * halfW, s * halfW
     local bx, by = -s * halfH * flip, c * halfH * flip
+    Cover.blood(cx, cy, abs(ax) + abs(bx), abs(ay) + abs(by), x + y + 2 * lift)
     cx, cy = cx + shiftX, cy + shiftY
-    anchor:render(carrier, x + lift, y + lift, z, IsoDirections.N, 0, 0, clear, false)
-    Meter.quads = Meter.quads + 1
-    getRenderer():renderPoly(texture, cx - ax - bx, cy - ay - by, cx + ax - bx, cy + ay - by, cx + ax + bx, cy + ay + by, cx - ax + bx, cy - ay + by,
-        r, g, b, a, u0, v0, u1, v0, u1, v1, u0, v1)
+    flown = flown + 1
+    local q = flying[flown]
+    if not q then
+        q = {}
+        flying[flown] = q
+    end
+    q.t, q.x, q.y, q.z, q.r, q.g, q.b, q.a, q.u0, q.v0, q.u1, q.v1 = texture, x + lift, y + lift, z, r, g, b, a, u0, v0, u1, v1
+    q.x1, q.y1, q.x2, q.y2 = cx - ax - bx, cy - ay - by, cx + ax - bx, cy + ay - by
+    q.x3, q.y3, q.x4, q.y4 = cx + ax + bx, cy + ay + by, cx - ax + bx, cy - ay + by
+end
+
+-- For Cover.draw: the colours are locked and only what is there of a picture gives its depth. The glass of windows is half there: blood is seen behind it.
+local function lockColours()
+    local renderer = getRenderer()
+    renderer:glColorMask(0, 0, 0, 0)
+    renderer:glEnable(3008)
+    renderer:glAlphaFunc(516, 0.65)
+end
+
+local function unlockColours()
+    local renderer = getRenderer()
+    renderer:glDepthMask(false)
+    renderer:glAlphaFunc(516, 0)
+    renderer:glColorMask(1, 1, 1, 1)
+end
+
+local function putDepth(texture, x, y, z, x1, y1, x2, y2, u1, v1, u2, v2)
+    x1, y1, x2, y2 = x1 + shiftX, y1 + shiftY, x2 + shiftX, y2 + shiftY
+    -- it locks the depth buffer, so that is opened after it
+    anchor:render(carrier, x, y, z, IsoDirections.N, 0, 0, clear, false)
+    local renderer = getRenderer()
+    renderer:glDepthMask(true)
+    renderer:renderPoly(texture, x1, y1, x2, y1, x2, y2, x1, y2, 1, 1, 1, 1, u1, v1, u2, v1, u2, v2, u1, v2)
+end
+
+-- Draws what was worked out.
+local function flush(pi)
+    if flown == 0 then return end
+    Meter.quads = Meter.quads + Cover.draw(pi, lockColours, putDepth, unlockColours)
+    local renderer, north = getRenderer(), IsoDirections.N
+    for i = 1, flown do
+        local q = flying[i]
+        anchor:render(carrier, q.x, q.y, q.z, north, 0, 0, clear, false)
+        renderer:renderPoly(q.t, q.x1, q.y1, q.x2, q.y2, q.x3, q.y3, q.x4, q.y4, q.r, q.g, q.b, q.a, q.u0, q.v0, q.u1, q.v0, q.u1, q.v1, q.u0, q.v1)
+    end
+    Meter.quads = Meter.quads + flown
+    flown = 0
 end
 
 local function drawPuff(p, pi)
@@ -878,12 +926,14 @@ local function rehearse(player)
     measureScreen(pi)
     measureCamera(pi)
     begin()
+    Cover.begin()
     shiftX = shiftX - 200000
     for i = 1, 40 do
         local p = cast[(i - 1) % 5 + 1]
         p.x, p.y, p.z, p.home, p.born, p.turned, p.turnedAt = x, y, z + 0.5, home, RB.now - p.life * (i % 9 + 0.5) / 9, 0, 0
         if p.kind == "puff" then drawPuff(p, pi) elseif p.kind == "thread" then drawThread(p, pi) else drawDrop(p, pi) end
     end
+    flush(pi)
     finish()
     Meter.quads = quads
     for i = 1, 5 do
@@ -917,6 +967,7 @@ function Render.air()
         measureCamera(pi)
         begin()
         drawWindows(pi)
+        Cover.begin(air)
         local far = zoomNow > FAR_ZOOM
         -- mist first, then the threads and drops in front of it
         for pass = 1, 2 do
@@ -930,6 +981,7 @@ function Render.air()
                 end
             end
         end
+        flush(pi)
         finish()
     end
     Meter.lap("particles")
@@ -961,5 +1013,7 @@ end
 
 function Render.reset()
     views, carrier, shown, rehearsed = {}, nil, nil, 0
+    flown = 0
+    Cover.reset()
     live = newSet()
 end
