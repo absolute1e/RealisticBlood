@@ -449,6 +449,13 @@ local function setLook(p, frame, alpha)
     end
 end
 
+-- The strength of a layer on this place: on cloth nothing shines, and marks are a little weaker.
+local function toned(at, layer, alpha)
+    if not at.cloth then return alpha end
+    if layer == GLOSS then return 0 end
+    return floor(alpha * (at.dim or 1) * 50 + 0.5) / 50
+end
+
 -- One layer of a mark on one tile. at: where the picture is in its sheet and on the tile. second: the same once more, on top of the first.
 local function addPiece(m, at, layer, frame, alpha, second)
     local p = newPiece(at.sheet, at.cell.axis)
@@ -456,7 +463,7 @@ local function addPiece(m, at, layer, frame, alpha, second)
     p.mark, p.layer, p.at, p.second = m, layer, at, second
     p.u, p.v, p.w, p.h, p.step, p.sx, p.sy, p.zoom = at.u, at.v, at.w, at.h, at.step, at.sx, at.sy, at.zoom or 1
     p.frame, p.alpha = nil, 0
-    setLook(p, frame, alpha)
+    setLook(p, frame, toned(at, layer, alpha))
     insert(at.cell, p)
     Floor.count = Floor.count + 1
     m.hung[#m.hung + 1] = p
@@ -471,6 +478,24 @@ local function shown(state, layer, all)
     local frame, alpha = state.frame[layer], floor(state.alpha[layer] * all * 50 + 0.5) / 50
     if frame >= GONE or alpha < MIN then return 0, 0 end
     return frame, alpha
+end
+
+-- Where a turned picture is: its sheet, the place and size there, and how far its corner is from the middle of the mark. Nil while the sheet loads.
+local function pictureOf(turned, size, shape, dir, ground)
+    local t = TURNED[turned]
+    if t.grounds < 2 then ground = 0 end
+    local at, i = t.at, (((ground * #t.sizes + size - 1) * t.shapes + shape) * t.dirs + dir) * 7
+    if not sheetOf(at[i + 1]) then return nil end
+    return { sheet = at[i + 1], u = at[i + 2], v = at[i + 3], w = at[i + 4], h = at[i + 5], left = at[i + 6], top = at[i + 7] }
+end
+
+-- What a mark looks like on a rug: soaked in. A puddle takes one of the soft pictures there, everything else its own picture in the colours of soft ground.
+local function clothPicture(m)
+    local pic
+    if m.isPool then pic = pictureOf(m.full and "soft_" .. m.full or "soft", m.size, RB.Pools.soakShape(m), m.dir, 0)
+    else pic = pictureOf(m.turned, m.size, m.shape, m.dir, 1) end
+    if pic and not m.isPool and m.kind ~= "flesh" and m.tile.mat.look == "smooth" then pic.dim = (0.4 + 0.45 * RB.MATERIALS.Carpet.marks) / 0.95 end
+    return pic
 end
 
 -- Works out where the pieces of a mark go. Nil if the map or a sheet is not there yet.
@@ -519,39 +544,70 @@ local function plan(m)
     -- Which rugs a mark came down on is found out once, when it is new. One that is laid over old blood later hides it.
     local new = not m.onto and not m.restored
     if new then m.onto = {} end
-    local low, high = floor((top + z * 192) / 32) - 2, floor((top + h + z * 192) / 32) + 1
+    -- on a rug a puddle has another picture, which may reach a little further
+    local more, cloth = m.isPool and 1 or 0, nil
+    local low, high = floor((top + z * 192) / 32) - 2 - more, floor((top + h + z * 192) / 32) + 1 + more
     for sum = low, high do
-        for dif = floor(left / 64) - 1, floor((left + w) / 64) + 1 do
+        for dif = floor(left / 64) - 1 - more, floor((left + w) / 64) + 1 + more do
             if (sum + dif) % 2 == 0 then
                 local tx, ty = (sum + dif) / 2, (sum - dif) / 2
                 local x0, y0 = dif * 64 - 64, sum * 32 - z * 192     -- upper left corner of the square around the diamond
+                -- whether a part of a picture is on this tile: the corners of that square do not belong to it
+                local function touches(a, b, c, d)
+                    if c <= a or d <= b then return false end
+                    local ex, ey = max(0, max(a - x0 - 64, 64 + x0 - c)), max(0, max(b - y0 - 32, 32 + y0 - d))
+                    return ex / 64 + ey / 32 < 1
+                end
                 local a, b = max(left, x0), max(top, y0)
                 local c, d = min(left + w, x0 + 128), min(top + h, y0 + 64)
-                if c > a and d > b then
-                    -- the corners of that square do not belong to the tile
-                    local ex, ey = max(0, max(a - x0 - 64, 64 + x0 - c)), max(0, max(b - y0 - 32, 32 + y0 - d))
-                    if ex / 64 + ey / 32 < 1 then
-                        local tile = RB.tile(tx, ty, z)
-                        if tile.solid and not tile.stairs and RB.Shapes.reach(home, tx, ty) then
-                            local cell = cellAt(tx, ty, z)
-                            local on = nil
-                            for i = 1, m.onto and #m.onto or 0 do
-                                if m.onto[i].x == tx and m.onto[i].y == ty then on = m.onto[i] end
+                local own = touches(a, b, c, d)
+                local tile = (own or more > 0) and RB.tile(tx, ty, z) or nil
+                if tile and tile.solid and not tile.stairs and (own or tile.rug) and RB.Shapes.reach(home, tx, ty) then
+                    local on = nil
+                    for i = 1, m.onto and #m.onto or 0 do
+                        if m.onto[i].x == tx and m.onto[i].y == ty then on = m.onto[i] end
+                    end
+                    if new then
+                        local rug = thingAt(tx, ty, z, RUG)
+                        if rug then
+                            on = { x = tx, y = ty, kind = RUG, name = rug.name }
+                            m.onto[#m.onto + 1] = on
+                        end
+                    end
+                    local rug = on and not on.gone and thingAt(tx, ty, z, RUG, on.name)
+                    -- the rug it lay on is gone, and that blood with it
+                    if on and rug == nil then on.gone = true end
+                    if not (on and on.gone) then
+                        local cell = own and cellAt(tx, ty, z)
+                        if cell then place(cell, a, b, c, d, x0, y0 - 192) end
+                        if rug then
+                            cloth = cloth or clothPicture(m)
+                            if not cloth then return nil end
+                            local l, t = round((mx - my) * 64 / zoom) * zoom + cloth.left * zoom, round((mx + my) * 32 / zoom) * zoom - z * 192 + cloth.top * zoom
+                            local e, f = max(l, x0), max(t, y0)
+                            local g, k = min(l + cloth.w * zoom, x0 + 128), min(t + cloth.h * zoom, y0 + 64)
+                            local function lie(e, f, g, k)
+                                if not touches(e, f, g, k) then return end
+                                count = count + 1
+                                places[count] = { cell = rug, sheet = cloth.sheet, u = cloth.u + (e - l) / zoom, v = cloth.v + (f - t) / zoom, w = (g - e) / zoom, h = (k - f) / zoom,
+                                    step = cloth.w + 1, sx = e - x0, sy = f - y0 + 192, zoom = zoom, cloth = true, dim = cloth.dim }
                             end
-                            if new then
-                                local rug = thingAt(tx, ty, z, RUG)
-                                if rug then
-                                    on = { x = tx, y = ty, kind = RUG, name = rug.name }
-                                    m.onto[#m.onto + 1] = on
+                            local r = tile.rug
+                            if m.isPool and r then
+                                -- The depth map of a rug fills its tile, also where the rug itself does not: the puddle is cut along the edge of the cloth, two rows of pixels at a time.
+                                local high = max(2, zoom)
+                                local from, e0, g0 = f, nil, nil
+                                for row = f, k, high do
+                                    local s = (row + high / 2 - y0) / 32
+                                    local e1 = max(e, round((x0 + 64 + max(2 * r[1] - s, s - 2 * r[4]) * 64 - l) / zoom) * zoom + l)
+                                    local g1 = min(g, round((x0 + 64 + min(2 * r[2] - s, s - 2 * r[3]) * 64 - l) / zoom) * zoom + l)
+                                    if e1 ~= e0 or g1 ~= g0 then
+                                        if e0 and g0 > e0 then lie(e0, from, g0, row) end
+                                        from, e0, g0 = row, e1, g1
+                                    end
                                 end
-                            end
-                            local rug = on and not on.gone and thingAt(tx, ty, z, RUG, on.name)
-                            -- the rug it lay on is gone, and that blood with it
-                            if on and rug == nil then on.gone = true end
-                            if cell and not (on and on.gone) then
-                                place(cell, a, b, c, d, x0, y0 - 192)
-                                if rug then place(rug, a, b, c, d, x0, y0 - 192) end
-                            end
+                                if e0 and g0 > e0 then lie(e0, from, g0, k) end
+                            else lie(e, f, g, k) end
                         end
                     end
                 end
@@ -659,6 +715,7 @@ local function refresh(m)
     for i = 1, n do
         local p = hung[i]
         local frame, alpha = shown(state, p.layer, all)
+        alpha = toned(p.at, p.layer, alpha)
         if (alpha > 0 and frame ~= p.frame) or abs(alpha - p.alpha) >= STEP then step = true end
     end
     if not step then return end
@@ -669,6 +726,7 @@ local function refresh(m)
             remove(p)
         else
             local frame, alpha = shown(state, p.layer, all)
+            alpha = toned(p.at, p.layer, alpha)
             if alpha == 0 then frame = p.frame end
             keep = keep + 1
             hung[keep] = p

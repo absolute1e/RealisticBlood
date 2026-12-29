@@ -109,11 +109,8 @@ local function box(r, tile, b, x, y, z, vx, vy, vz, t0, t1)
         local land = (vz + sqrt(max(0, vz * vz + 4 * FALL * (z - top)))) / (2 * FALL)
         if land < a1 then
             local lx, ly = x + vx * land, y + vy * land
-            if b.round then
-                -- past the edge of a round table
-                local px, py = (lx - x0) / (x1 - x0) * 2 - 1, (ly - y0) / (y1 - y0) * 2 - 1
-                if px * px + py * py > 1 then return nil end
-            end
+            -- past the edge of a round table, or into the corner of a counter
+            if b.on and not RB.isTop(lx, ly, tile.z, b.top) then return nil end
             return stop(r, "top", land, lx, ly, top, tile)
         end
         return nil

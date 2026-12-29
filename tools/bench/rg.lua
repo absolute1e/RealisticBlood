@@ -17,6 +17,9 @@ if new then
  -- one tile of it is taken away, as the player does it piece by piece
  local q=getCell():getGridSquare(100,100,0) World.rugs["100,100,0"]=nil q.ro=nil fr(30) ok("taken away: nothing is left on that tile, the rest stays",#q.fo.at==0 and hung()>0,#q.fo.at,hung()) reload() q=getCell():getGridSquare(100,100,0) ok("nor after loading",#(q.fo and q.fo.at or {})==0,#(q.fo and q.fo.at or {}))
  World.rugs={} for x=99,100 do for y=99,101 do getCell():getGridSquare(x,y,0).ro=nil end end fr(60) local n=0 for x=99,100 do for y=99,101 do local s=getCell():getGridSquare(x,y,0) n=n+(s.fo and #s.fo.at or 0) end end ok("the whole rug: the floor under it is clean, that beside it is not",n==0 and select(3,hung())>5,n,select(3,hung())) clearSave()
+ for k,c in ipairs({{"floors_rugs_01_56",99.75,100.3,1,.1},{"floors_rugs_01_16",100.6,100.75,.7,.7}}) do for way=1,2 do seed(8800+k) for i=1,5 do R.rnd(0,1) end clear() World.defaultMat="Wood" if way==1 then World.rugs["100,100,0"]=c[1] end run(.2) Player.x=104 Player.y=104 local ch=ZombRand
+  local dir=R.Floor.direction R.Floor.direction=function(kind,dx,dy) return dir(kind,kind=="pool" and c[4] or dx,kind=="pool" and c[5] or dy) end seed(5) local p=R.Pools.start(nil,c[2],c[3],0,{.95,.95},.1) p.grow=5 R.Floor.direction=dir R.Store.each(false,function(m) R.Store.remove(m) end) local from=p.born
+  for i,at in ipairs({1,2.4,4,5.6}) do while R.now<from+at do fire("OnTick") fire("RenderOpaqueObjectsInWorld",0,1,1,0) R.Store.each(false,function(m) R.Store.remove(m) end) end snap("shots/rs_"..k..way.."_"..i..".txt") end end end
  -- a rug over old blood hides it, and it does not come up through it after loading
  kill(5,nil,nil,nil,true) lay() fr(60) a=hung() reload() local a2=hung() ok("a rug laid over old blood hides it, also after loading",a==0 and a2==0,a,a2) clearSave()
  -- trash has the property of a rug

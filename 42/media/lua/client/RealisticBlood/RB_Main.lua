@@ -90,6 +90,7 @@ Events.OnGameStart.Add(function()
     reset()
     RB.Shapes.preload()
     RB.Floor.preload()
+    RB.Pools.preload()
     RB.Body.preload()
     RB.Floor.expectLoading()
     warm = true

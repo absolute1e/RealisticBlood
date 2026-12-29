@@ -370,6 +370,47 @@ function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height)
     return list
 end
 
+-- The same for a puddle where rugs lie: what is beside them and what is on them, as two lists. Nil if there is no rug.
+function Shapes.onRugs(home, x, y, along, across, dx, dy, flip)
+    set(shape, x, y, along, across, dx, dy, flip)
+    local x0, x1 = nearest(shape, 1, 0)
+    local y0, y1 = nearest(shape, 0, 1)
+    local any = false
+    for ty = floor(y0), floor(y1) do
+        for tx = floor(x0), floor(x1) do any = any or RB.tile(tx, ty, home.z).rug ~= nil end
+    end
+    if not any then return nil end
+    local beside, on = {}, {}
+    local function part(list, tile, a, b, c, d)
+        if b <= a or d <= c then return end
+        cutBox(shape, tilePart, a, b, c, d)
+        addStrips(list, tilePart, 1, 1, tile, onFloor, 0.02)
+    end
+    for ty = floor(y0), floor(y1) do
+        for tx = floor(x0), floor(x1) do
+            local tile = RB.tile(tx, ty, home.z)
+            if tile.solid and Shapes.reach(home, tx, ty) then
+                local z = home.z
+                local a = tx + (x0 < tx + EDGE and RB.blocked(tile, RB.tile(tx - 1, ty, z)) and EDGE or 0)
+                local b = tx + 1 - (x1 > tx + 1 - EDGE and RB.blocked(tile, RB.tile(tx + 1, ty, z)) and EDGE or 0)
+                local c = ty + (y0 < ty + EDGE and RB.blocked(tile, RB.tile(tx, ty - 1, z)) and EDGE or 0)
+                local d = ty + 1 - (y1 > ty + 1 - EDGE and RB.blocked(tile, RB.tile(tx, ty + 1, z)) and EDGE or 0)
+                ground = tile
+                local r = tile.rug
+                if r then
+                    local ra, rb, rc, rd = max(a, tx + r[1]), min(b, tx + r[2]), max(c, ty + r[3]), min(d, ty + r[4])
+                    part(on, tile, ra, rb, rc, rd)
+                    part(beside, tile, a, ra, c, d)
+                    part(beside, tile, rb, b, c, d)
+                    part(beside, tile, ra, rb, c, rc)
+                    part(beside, tile, ra, rb, rd, d)
+                else part(beside, tile, a, b, c, d) end
+            end
+        end
+    end
+    return beside, on
+end
+
 -- An upright picture of the floor (RB_Floor) as a few level bands that lie on open, flat ground. (left, top): its upper left corner on the map in
 -- pixels, (u, v): its place in the sheet, all in pixels. size: of the sheet. Nil if there is a wall, furniture or an edge under it.
 local BAND = 16      -- height of a band in pixels, half a tile of depth

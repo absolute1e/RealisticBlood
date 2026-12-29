@@ -124,12 +124,56 @@ local function lay(p)
     p.isPool, p.tile = true, RB.tile(floor(p.x), floor(p.y), p.z)
 end
 
--- The quads of a puddle. They are found once the map under it is loaded.
+-- On a rug a puddle soaks in: there it has the soft picture that covers the most of the same ground, and beside the rug its own. Which one that is only depends on its shape.
+local soaks = {}
+local function inside(outline, x, y)
+    for i = 1, #outline do
+        local c = outline[i]
+        if (x - c[1]) * (x - c[1]) + (y - c[2]) * (y - c[2]) < c[3] * c[3] then return true end
+    end
+    return false
+end
+
+function Pools.soakShape(p)
+    if p.kind == "soft" then return p.shape end
+    local key = p.kind .. p.shape
+    if not soaks[key] then
+        local own, best, most = outlineOf(p), 0, -999
+        for k = 1, #Shapes.outlines.soft do
+            local other, n = Shapes.outlines.soft[k], 0
+            for i = -2, 24 do
+                for j = -8, 8 do
+                    local a, b = inside(own, i * 0.05, j * 0.045), inside(other, i * 0.05, j * 0.045)
+                    if a and b then n = n + 2 elseif a or b then n = n - 1 end
+                end
+            end
+            if n > most then best, most = k - 1, n end
+        end
+        soaks[key] = best
+    end
+    return soaks[key]
+end
+
+-- While the game is being loaded: it takes some milliseconds.
+function Pools.preload()
+    for _, kind in ipairs({ "pool", "rag" }) do
+        for i = 1, #Shapes.outlines[kind] do Pools.soakShape({ kind = kind, shape = i - 1 }) end
+    end
+end
+
+-- The sheet for the part on a rug and the number of its shape there.
+function Pools.soakSheet(p)
+    local k = Pools.soakShape(p)
+    return Shapes.sheets["soft" .. floor(k / 3)], k % 3
+end
+
+-- The quads of a puddle. They are found once the map under it is loaded. soaked: those on rugs.
 function Pools.pieces(p)
     if not p.pieces then
         local home = RB.tile(floor(p.x), floor(p.y), p.z)
         if not home.square then return nil end
-        p.pieces = Shapes.onFloor(home, p.midX, p.midY, Shapes.POOL_W / 2 * p.scale, Shapes.POOL_H / 2 * p.scale, p.dx, p.dy, p.flip)
+        p.pieces, p.soaked = Shapes.onRugs(home, p.midX, p.midY, Shapes.POOL_W / 2 * p.scale, Shapes.POOL_H / 2 * p.scale, p.dx, p.dy, p.flip)
+        if not p.pieces then p.pieces = Shapes.onFloor(home, p.midX, p.midY, Shapes.POOL_W / 2 * p.scale, Shapes.POOL_H / 2 * p.scale, p.dx, p.dy, p.flip) end
     end
     return p.pieces
 end
@@ -199,7 +243,7 @@ local function seams(p, mat)
         if mat.seams == 2 and RB.chance(0.5) then dx, dy = 0, way end
         local reach = c[3] * p.scale
         local sx, sy = x + dx * reach, y + dy * reach
-        if Shapes.reach(p.tile, floor(sx), floor(sy)) then RB.Drops.seam(sx, sy, p.z, dx, dy, RB.rnd(0.10, 0.17), p) end
+        if not RB.tile(floor(sx), floor(sy), p.z).rug and Shapes.reach(p.tile, floor(sx), floor(sy)) then RB.Drops.seam(sx, sy, p.z, dx, dy, RB.rnd(0.10, 0.17), p) end
     end
 end
 

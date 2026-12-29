@@ -14,6 +14,19 @@ def depthmap(n):
         if os.path.exists(p): a=np.asarray(Image.open(p)).astype(float); DM[n]=np.where(a[...,3]>0,(255-a[...,2])/63.75,np.nan)
     return DM[n]
 TP={}
+TOPS={}
+def topmap(n):
+    # the top of a piece of furniture on its picture of 128 x 256 pixels, one pixel more on each side (RB_Things.lua, checked by eye against the sprites)
+    if n not in TOPS:
+        t=open('../../42/media/lua/client/RealisticBlood/RB_Things.lua').read(); C='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'; s,_,i=n.rpartition('_'); m=re.search(r'^        %s = "(.*?)",$'%s,t[t.index('sets = {'):t.index('rugs = {')],re.M); c=m[1][int(i)*2:int(i)*2+2] if m else '..'
+        im=Image.new('L',(128,256))
+        if c not in('','..'):
+            q=re.findall(r'\{ \d+, \d+, \d+, \d+, (\d+), \d, "([^"]*)" \}',t)[C.index(c[0])*62+C.index(c[1])]; h=int(q[0])*3; d=ImageDraw.Draw(im); p=lambda x,y:((x-y)*64+64,(x+y)*32+192-h)
+            for j in range(16):
+                r=q[1][j*2:j*2+2]
+                if r not in('','..'): a,b=int(r[0],16)/16,(int(r[1],16)+1)/16; d.polygon([p(a,j/16),p(b,j/16),p(b,(j+1)/16),p(a,(j+1)/16)],fill=255,outline=255)
+        a=np.asarray(im)>0; TOPS[n]=a|np.roll(a,1,0)|np.roll(a,-1,0)|np.roll(a,1,1)|np.roll(a,-1,1)
+    return TOPS[n]
 def version(t):
     # the sheets of a test build (tools/portable/build-X), for pictures of an older version; P: those of the mod now
     d='../../42' if t=='P' else '../portable/build-%s/RealisticBlood/42'%t
@@ -141,7 +154,11 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True,prob
             dx=np.floor(wx[Y0:Y1,X0:X1]-((x-y)*64-64)).astype(int); dy=np.floor(wy[Y0:Y1,X0:X1]-((x+y)*32-192-z*192)).astype(int); inside=(dx>=0)&(dx<128)&(dy>=0)&(dy<256)
             d=np.where(inside,D[np.clip(dy,0,255),np.clip(dx,0,127)],np.nan)+x+y+2*z; ins&=np.isfinite(d)&(np.nan_to_num(d,nan=-1e9)>=Z[Y0:Y1,X0:X1]-1e-6)
             t=T[np.clip(np.floor(qy+v).astype(int),0,2047),np.clip(np.floor(qx+u).astype(int),0,2047)]*ins[...,None]*a; rgb[Y0:Y1,X0:X1]=rgb[Y0:Y1,X0:X1]*(1-t[...,3:]/255)+t[...,:3]
-            if probe is not None: probe['laid'][Y0:Y1,X0:X1]+=t[...,3]/255
+            if probe is not None:
+                probe['laid'][Y0:Y1,X0:X1]+=t[...,3]/255
+                # what lies on anything but the top: a front, a side, the shadow on the floor
+                lev=topmap(name)
+                probe['over'][Y0:Y1,X0:X1]+=t[...,3]/255*~lev[np.clip(dy,0,255),np.clip(dx,0,127)]
     def mapped(name,at,x,y,z):
         D=depthmap(name)
         if D is None: return None
@@ -164,9 +181,10 @@ def render(path,size=(620,400),scale=1.0,center=None,actors=True,depth=True,prob
             A=t[...,3]/255*al*(d>=Z[at]-1e-6)
             rgb[at]=rgb[at]*(1-A[...,None])+t[...,:3]*A[...,None]
             if writes: q=A>.3; Z[at]=np.where(q,np.maximum(Z[at],d),Z[at])
+            if probe is not None: probe['over'][at]*=A<.3
             if m is not None: cling(l[1],x,y,z,depthmap(l[1]))
             if probe is not None and not(l[1].startswith('walls_') and al==1): q=(t[...,3]>170)&(A>0); probe['thing'][at]|=q
-    if probe is not None: probe['thing']=np.zeros((H,W),bool); probe['blood']=np.zeros((H,W)); probe['laid']=np.zeros((H,W))
+    if probe is not None: probe['thing']=np.zeros((H,W),bool); probe['blood']=np.zeros((H,W)); probe['laid']=np.zeros((H,W)); probe['over']=np.zeros((H,W))
     pieces('X')
     for l in sorted((l for l in L if l[0]=='J'),key=lambda l:float(l[2])+float(l[3])):
         ox_,oy_=next(map(int,q.split()[3:5]) for q in open('../portable/things/things.txt') if q.split()[0]==l[1]); at,t=sprite(l[1],float(l[2]),float(l[3]),float(l[4]),ox_,oy_); A=t[...,3:]/255*(Z[at]<=(gx+gy)[at]+.02)[...,None]; rgb[at]=rgb[at]*(1-A)+t[...,:3]*A

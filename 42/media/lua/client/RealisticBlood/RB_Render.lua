@@ -445,21 +445,10 @@ end
 -- First the dry layers of all puddles, then the wet ones, then the thick middles of those that touch another:
 -- so the edge of one never shows inside the other, and they look like one puddle.
 
-local function putPool(p, pi)
-    local stage = Pools.stage(p)
-    if not stage then return end
-    local pieces = Pools.pieces(p)
-    if not pieces then return end
-    local wash = RB.washed(p, p.tile)
-    if wash >= 1 then return Store.remove(p) end
-    local alpha = 1 - wash
-    local sheet, k = Pools.sheet(p)
+-- kind, mat, sheet and k (the shape in it): its own, or on a rug those of the part that soaks in.
+local function putSheet(p, pi, stage, alpha, pieces, kind, mat, sheet, k)
     local first = k * Pools.FRAMES
-    if target ~= live then
-        if RB.raining and p.tile.outside then again(4) end
-        if stage.wet > 0 then again(p.dry * RB.drySpeed() / 40) end
-    end
-    local colours = RB.colours(p.mat)
+    local colours = RB.colours(mat)
     if stage.dry > 0.1 then
         local tint = colours.dry
         put(POOL_DRY, sheet, first + Pools.DRY, pieces, tint[1], tint[2], tint[3], alpha * stage.dry, pi)
@@ -489,10 +478,29 @@ local function putPool(p, pi)
             put(POOL_TOP, sheet, first + max(16, frame + 1), pieces, r * 0.9, g, b, alpha, pi)
         end
     end
-    local gloss = stage.gloss * p.mat.gloss
-    if gloss > 0.02 and p.kind == "pool" and stage.frame > 9 then
+    local gloss = stage.gloss * mat.gloss
+    if gloss > 0.02 and kind == "pool" and stage.frame > 9 then
         local shine = RB.COLOURS.all.shine
         put(POOL_TOP, sheet, first + Pools.GLOSS, pieces, shine[1], shine[2], shine[3], 0.16 * gloss * min(1, (stage.frame - 9) / 5) * alpha, pi)
+    end
+end
+
+local function putPool(p, pi)
+    local stage = Pools.stage(p)
+    if not stage then return end
+    local pieces = Pools.pieces(p)
+    if not pieces then return end
+    local wash = RB.washed(p, p.tile)
+    if wash >= 1 then return Store.remove(p) end
+    if target ~= live then
+        if RB.raining and p.tile.outside then again(4) end
+        if stage.wet > 0 then again(p.dry * RB.drySpeed() / 40) end
+    end
+    local sheet, k = Pools.sheet(p)
+    putSheet(p, pi, stage, 1 - wash, pieces, p.kind, p.mat, sheet, k)
+    if p.soaked and #p.soaked > 0 then
+        sheet, k = Pools.soakSheet(p)
+        putSheet(p, pi, stage, 1 - wash, p.soaked, "soft", RB.MATERIALS.Carpet, sheet, k)
     end
 end
 
