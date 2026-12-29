@@ -539,7 +539,7 @@ local function plan(m)
                                 if m.onto[i].x == tx and m.onto[i].y == ty then on = m.onto[i] end
                             end
                             if new then
-                                local rug = nil      -- rugs: with the next change
+                                local rug = thingAt(tx, ty, z, RUG)
                                 if rug then
                                     on = { x = tx, y = ty, kind = RUG, name = rug.name }
                                     m.onto[#m.onto + 1] = on
