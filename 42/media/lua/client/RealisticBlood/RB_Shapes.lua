@@ -20,6 +20,7 @@ end
 
 Shapes.sheets = {
     spot = sheet("spot", 1024, 2048, 64, 64, 24),       -- Shapes.DROPS fell from above, Shapes.STREAKS flew in along +x
+    dab = sheet("dab", 2048, 2048, 64, 64, 40),         -- blunt weapons: 0-11 round and oval drops, 12-23 with a tail along +x, 24-31 dust, 32-39 blots
     speck = sheet("speck", 2048, 2048, 128, 128, 12),   -- a scatter of fine dots, thinning out along +x
     burst = sheet("burst", 2048, 2048, 192, 96, 12),    -- what a whole hit leaves: a fan of blots and dots along +x
     spray = sheet("spray", 2048, 2048, 192, 96, 12),    -- thinner: what flies furthest

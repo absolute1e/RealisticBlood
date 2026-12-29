@@ -92,7 +92,7 @@ function Drops.add(x, y, z, vx, vy, vz, size, volume, role, home)
     p.size, p.volume, p.role = size, volume or 0, role or "drip"
     p.look = ZombRand(role == "flesh" and 3 or 16)
     p.home = home or RB.tile(floor(x), floor(y), floor(z + 0.001))
-    p.source = Drops.source
+    p.source, p.dab = Drops.source, nil
     return p
 end
 
@@ -112,6 +112,9 @@ local MARKS = {
     burst = { sheet = "burst", first = 0 }, spray = { sheet = "spray", first = 0 }, splash = { sheet = "wall", first = 0 }, seam = { sheet = "spot", first = 8 },
     flesh = { sheet = "flesh", first = 0 }, speck = { sheet = "speck", first = 0, small = true }, drop = { sheet = "spot", cells = Shapes.DROPS, small = true },
     streak = { sheet = "spot", cells = Shapes.STREAKS, small = true },
+    -- what a blow with something blunt leaves
+    dot = { sheet = "dab", first = 0, small = true }, tear = { sheet = "dab", first = 12, small = true },
+    dust = { sheet = "dab", first = 24, small = true }, blot = { sheet = "dab", first = 32, small = true },
 }
 local recent = {}      -- by name: the shapes used last
 
@@ -131,6 +134,7 @@ local function shapeApart(name, tile, x, y, n)
             end
         end
     end
+    if not recent[name] then recent[name] = {} end
     local best, least = 0, 999
     local start = Shapes.fresh(recent[name], n)
     for i = 0, n - 1 do
@@ -218,6 +222,43 @@ local function addSpot(tile, x, y, size, vx, vy, height)
     if not height then x, y = RB.keepOff(tile, x, y, r * 0.6) end
     local m = lay(long and "streak" or "drop", tile, x, y, long and r * min(1.7, 1.05 + speed * 0.12) or r, dx, dy, height)
     m.over = pool ~= nil
+end
+
+-- The same from a blow with something blunt: small drops most of all, fine dust, some with a tail, now and then a blot, and never the shape or the
+-- kind that lies beside it. how: "few" are the small ones of a wound that drips, "last" is the deadly blow, with more blots.
+local lastDab, sameDab = nil, 0
+local function addDab(tile, x, y, vx, vy, height, how)
+    if not shows(tile) then return end
+    local pool = not height and RB.Pools.at(x, y, tile.z)
+    if pool and not RB.Pools.isDry(pool) then return end
+    if Drops.melt(tile, nil, x, y, 0) then return end
+    local speed, few = sqrt(vx * vx + vy * vy), how == "few"
+    local name, along
+    for _ = 1, 3 do
+        local k = RB.rnd(0, 1)
+        if k < 0.42 then name, along = "dot", RB.chance(0.55) and 0.04 or 0.066
+        elseif k < (few and 0.58 or 0.64) then name, along = "dust", RB.chance(0.6) and 0.14 or 0.21
+        elseif k < (how == "last" and 0.8 or 0.93) then name, along = "tear", RB.chance(0.6) and 0.085 or 0.13
+        else name, along = "blot", (few or RB.chance(0.6)) and 0.15 or 0.205 end
+        -- what falls straight down has no tail
+        if name == "tear" and speed < 0.35 then name, along = "dot", 0.066 end
+        if name ~= lastDab or name == "dot" and sameDab < 2 then break end
+    end
+    sameDab, lastDab = name == lastDab and sameDab + 1 or 0, name
+    local dx, dy = anyWay()
+    if name == "tear" then
+        local a = math.atan2(vy, vx) + RB.bell() * 0.7
+        dx, dy = cos(a), sin(a)
+    end
+    if not height then x, y = RB.keepOff(tile, x, y, along * 0.6) end
+    local m = lay(name, tile, x, y, along, dx, dy, height, nil, shapeApart(name, tile, x, y, Floor.shapes(name)))
+    m.over = pool ~= nil
+end
+
+-- One that fell there by itself.
+function Drops.dab(x, y, tz)
+    local tile = RB.tile(floor(x), floor(y), tz)
+    if tile.solid then addDab(tile, x, y, 0, 0, nil, "few") end
 end
 
 -- A small blot on the floor, without a drop that flew there.
@@ -321,8 +362,9 @@ local function arrive(p)
     elseif what == "person" then RB.stainCharacter(h.who, h.z)
     elseif what == "vehicle" then RB.stainVehicle(h.who, h.x, h.y, h.z)
     elseif p.role == "show" then return
-    elseif what == "floor" then addSpot(tile, h.x, h.y, p.size, p.vx, p.vy)
-    elseif what == "top" then addSpot(tile, h.x, h.y, p.size, p.vx, p.vy, h.z)
+    elseif what == "floor" or what == "top" then
+        local height = what == "top" and h.z or nil
+        if p.dab then addDab(tile, h.x, h.y, p.vx, p.vy, height, p.dab) else addSpot(tile, h.x, h.y, p.size, p.vx, p.vy, height) end
     elseif what == "face" and RB.wallsEnabled() and RB.chance(RB.wallAmount()) then
         local along = h.axis == 1 and p.vy or p.vx
         local up = (p.vz - 2 * Path.FALL * h.t) * Shapes.METRES

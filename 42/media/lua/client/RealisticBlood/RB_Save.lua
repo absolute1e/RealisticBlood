@@ -12,7 +12,7 @@ local FORMAT = 3
 
 local MATERIAL_NAMES = { "Ceramic", "Metal", "Wood", "Concrete", "Carpet", "Grass", "Dirt", "Gravel", "Sand", "Snow", "Tiles" }
 local KINDS = { "spot", "speck", "wall", "run", "flesh", "burst", "trail" }
-local TURNED_NAMES = { "burst", "spray", "splash", "seam", "flesh", "speck", "drop", "streak" }
+local TURNED_NAMES = { "burst", "spray", "splash", "seam", "flesh", "speck", "drop", "streak", "dot", "tear", "dust", "blot" }      -- new ones only at the end: saves know them by number
 local POOL_KINDS = { "pool", "rag", "soft" }
 
 local function indexOf(list, value)

@@ -82,6 +82,33 @@ if want('spot'):
         for j in range(15): sh.put(*at(k,j,24,64,64,1024),erode(A*.96,F,j,15,.22),L)
         sh.put(*at(k,15,24,64,64,1024),A*.9,dryluma(D,N))
     sh.save()
+if want('dab'):   # what a blow with something blunt leaves: 0-11 round and oval drops, 12-23 with a tail, no two alike, 24-31 fine dust, 32-39 blots
+    sh=Sheet('dab',2048,1280); X,Y=grid(64,64); NUM=40
+    for k in range(NUM):
+        rng=np.random.default_rng(4100+k); wob=noise(rng,128,128,20)-.5; d=np.full(X.shape,99.)
+        def add(*a): global d; d=np.minimum(d,blob(rng,X,Y,*a))
+        if k<12:
+            st=(1.05,1.0,1.12,1.45,1.75,1.0,1.3,2.0,1.08,1.6,1.2,1.0)[k]; r=26/st**.75*rng.uniform(.86,1); add(0,0,r,.10,st,rng.uniform(-.3,.3),5); d=d+wob*3
+            for i in range((0,1,0,2,0,3,1,0,4,1,2,0)[k]): a=rng.uniform(0,6.3); add(29*math.cos(a),29*math.sin(a),rng.uniform(1.4,2.8),.15,1.2,a,3)
+        elif k<24:
+            q=k-12; length=(18,30,44,24,38,50,14,34,22,46,28,40)[q]; head=(11,9,7,13,10,6.5,15,8,10,9,12,7.5)[q]; bend=(0,.4,-.5,.2,-.2,.3,0,.8,-.9,-.1,.5,.1)[q]; x0=-26+head
+            t=np.clip((X-x0)/length,0,1); c=bend*9*t**2; w=head*(1-t)**(.7,1.3,1.6,.9,1.1,1.4,.6,1.2,1.0,1.7,.8,1.5)[q]
+            d=np.where((X>x0)&(t<1),np.abs(Y-c)-w,99.); add(x0,0,head,.14,(1,1.1,1.2,1,1.15,1.3,1,1.1,1,1.2,1.05,1.2)[q],0,5); d=d+wob*3
+            for i in range((0,1,2,0,1,3,0,2,1,0,2,1)[q]): p=x0+length*rng.uniform(.8,1.15); add(min(29,p),bend*9+rng.normal()*3.5,rng.uniform(1.2,3),.2,rng.uniform(1.1,2.2),rng.normal()*.3,3)
+        elif k<32:
+            wide=rng.uniform(9,15); lop=rng.uniform(0,6.3)
+            for i in range((9,14,22,11,17,26,8,19)[k-24]):
+                a=rng.uniform(0,6.3); q=min(29,abs(rng.normal())*wide*(1+.45*math.cos(a-lop))); add(q*math.cos(a),q*math.sin(a),1.1+min(4.2,rng.exponential(1.0)),.2,rng.uniform(1,1.8),rng.uniform(0,3),3)
+        else:
+            for i in range(rng.integers(2,5)):
+                a=rng.uniform(0,6.3); q=rng.uniform(0,11); add(q*math.cos(a),q*math.sin(a),rng.uniform(7,14),.24,rng.uniform(1,1.5),rng.uniform(0,3),6)
+            d=d+wob*6
+            for i in range(rng.integers(4,10)): a=rng.uniform(0,6.3); q=rng.uniform(19,29); add(q*math.cos(a),q*math.sin(a),1+min(2.6,rng.exponential(.9)),.2,rng.uniform(1,1.8),a,3)
+        A=smooth(.5-d/1.6)*smooth((32-np.maximum(np.abs(X),np.abs(Y)))/1.5); M=A>.5; D=edt(M)/S; N=noise(rng,128,128,14)
+        F=rank(D+N*3.2,M); F=np.where(M,F,0); L=np.clip(.45+.55*np.exp(-(D/2.6)),0,1)
+        for j in range(15): sh.put(*at(k,j,NUM,64,64,2048),erode(A*.96,F,j,15,.22),L)
+        sh.put(*at(k,15,NUM,64,64,2048),A*.9,dryluma(D,N))
+    sh.save()
 if want('speck'):
     sh=Sheet('speck',2048,1536); X,Y=grid(128,128)
     for k in range(MORE):

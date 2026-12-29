@@ -132,6 +132,66 @@ local function throw(x, y, z, dx, dy, n, spread, v0, v1, up0, up1, size0, size1,
     end
 end
 
+---------------------------------------------------------------- blows with something blunt
+
+-- Every blow goes its own way. much: how many drops, wide: half angle, reach: how far they get, near: how many stay by the feet,
+-- aside: it goes off to one side. never the same twice running.
+local BLOWS = {
+    { much = 1.2, wide = 0.22, reach = 1.2, near = 0.45 },                   -- a narrow jet
+    { much = 1.3, wide = 1.15, reach = 0.9, near = 0.6 },                    -- wide
+    { much = 1, wide = 0.45, reach = 1, near = 0.55, aside = true },         -- to one side
+    { much = 1.15, wide = 2.2, reach = 0.6, near = 0.85 },                   -- all around the feet
+    { much = 0.35, wide = 0.7, reach = 0.9, near = 0.6 },                    -- hardly any
+}
+local lastBlow = 0
+
+local function blow()
+    local k = lastBlow
+    while k == lastBlow do k = 1 + ZombRand(#BLOWS) end
+    lastBlow = k
+    return BLOWS[k]
+end
+
+-- What of n drops thrown like this comes to a wall flies there. Returns the share of the others: those are for the floor.
+local function toWalls(x, y, z, dx, dy, n, spread, v0, v1, up0, up1, size0, size1)
+    if not RB.wallsEnabled() then return 1 end
+    local base, force = atan2(dy, dx) + own.lean, RB.force() * (0.6 + 0.4 * own.reach)
+    n = whole(max(0, n * own.drops - 0.25))       -- as many as left a mark before: that number was rounded twice
+    local there = 0
+    for _ = 1, n do
+        local a, v, up = base + RB.bell() * spread * own.wide * 1.6, RB.rnd(v0, v1) * force, RB.rnd(up0, up1)
+        Path.trace(probe, home, x, y, z, cos(a) * v, sin(a) * v, up, Drops.source)
+        if probe.what == "face" then
+            there = there + 1
+            if left > 0 and Drops.add(x, y, z, cos(a) * v, sin(a) * v, up, RB.rnd(size0, size1) * own.size, 0.03, "mark", home) then left = left - 1 end
+        end
+    end
+    return n > 0 and 1 - there / n or 1
+end
+
+-- n drops that come down where they are meant to: most of them by the feet, few further off. They are heavy and fly low.
+-- last: the deadly blow, with more blots.
+local function spatter(x, y, z, dx, dy, n, style, up0, up1, last)
+    local base = atan2(dy, dx) + own.lean + (style.aside and (RB.chance(0.5) and 1 or -1) * RB.rnd(0.6, 1.5) or 0)
+    local wide = (low and 1.6 or 1) * style.wide * (0.6 + 0.4 * own.wide)
+    local up, force = up1 * 0.6, 0.6 + 0.4 * RB.force()
+    n = min(whole(n * style.much * own.drops), left)
+    for _ = 1, n do
+        local near = RB.chance(style.near)
+        local far = (near and RB.rnd(0.08, 0.5) or RB.chance(0.8) and RB.rnd(0.45, 0.95) or RB.rnd(0.95, 1.5)) * style.reach * force * own.reach * (low and 0.7 or 1)
+        local a = base + RB.bell() * wide * (near and 2.2 or 1.5)
+        -- before a wall it falls down: what gets there was thrown by toWalls
+        far = min(far, max(0.03, Path.free(home, x, y, z, cos(a), sin(a), far + 0.12) - 0.12))
+        local rise = RB.rnd(min(up0, up), max(up0, up)) * 0.7
+        -- so long it is in the air, and so fast it has to be
+        local t = max(0.1, (rise + sqrt(rise * rise + 4 * Path.FALL * max(0.02, z - home.z))) / (2 * Path.FALL))
+        local p = Drops.add(x, y, z + RB.rnd(-0.03, 0.03), cos(a) * far / t, sin(a) * far / t, rise, RB.rnd(0.5, 0.95) * own.size, 0.03, "mark", home)
+        if not p then return end
+        p.dab = last and "last" or "all"
+        left = left - 1
+    end
+end
+
 ---------------------------------------------------------------- marks where the blood comes down
 
 local FAN = 1.36      -- length of one part of the fan on the floor
@@ -347,7 +407,8 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         remember(x, y, z, dx, dy, 1.2, o.at)
         if head then puff(ox, oy, z, dx, dy, 0.95 * HEAD * cloud, 0.32 * min(1.3, power)) end
         fan(ox, oy, z, dx, dy, tilt, (head and 3 or 1.5) * power, 0.8 * open, 0.6 * high, 0.35, 0.6, RB.chance(head and 0.6 or 0.35) and 1 or 0, 0.02)
-        throw(ox, oy, z, dx, dy, 5.5 * power * amount, 0.45 * wide, 0.8, 1.4 + 1.3 * power, up0, up1 * 0.6, 0.5, 0.95, 6)
+        local rest = toWalls(ox, oy, z, dx, dy, 5.5 * power * amount, 0.45 * wide, 0.8, 1.4 + 1.3 * power, up0, up1 * 0.6, 0.5, 0.95)
+        spatter(ox, oy, z, dx, dy, 5.5 * power * amount * (o.much or 1) * rest, blow(), up0, up1, o.last)
     end
 end
 
@@ -365,7 +426,8 @@ function Effects.rehearse(what, tile, x, y, z, a)
 end
 
 -- A skull that breaks.
-function Effects.crush(tile, x, y, z, dx, dy, lying)
+-- blunt: by something blunt or a foot, and not by a shot.
+function Effects.crush(tile, x, y, z, dx, dy, lying, blunt)
     begin(tile, 1)
     low = lying == true
     local amount = RB.amount()
@@ -374,9 +436,17 @@ function Effects.crush(tile, x, y, z, dx, dy, lying)
     if lying then
         Drops.splash(x, y, floor(z), dx, dy)
         comeDown(x, y, z, dx, dy, 1, 0, 0, 4, PI, 1, 0.8, nil)
+    elseif blunt and Path.free(tile, x, y, z, dx, dy, 2.4) >= 2.4 then
+        -- the fan of each is another one: thick and short, wide and thin, off to one side (before a wall it stays as it is)
+        local k = RB.rnd(0.35, 1.65)
+        local a = atan2(dy, dx) + RB.bell() * 0.9
+        comeDown(x, y, z, cos(a), sin(a), 2.2 * RB.rnd(0.55, 1.1), k, 2.25 - k, RB.rnd(2.5, 5.5), RB.rnd(0.2, 1.1), 1, RB.rnd(0.75, 1.05), nil)
     else comeDown(x, y, z, dx, dy, 2.2, 1, 1, 4, 0.5, 1, 0.9, nil) end
     throw(x, y, z, dx, dy, 6, 0.9, 0.8, 2.6, lying and 0 or 0.2, lying and 0.2 or 0.9, 0.7, 1.2, 0, "flesh")
-    throw(x, y, z, dx, dy, 11 * amount, lying and PI or 0.7, 0.8, 3.4, lying and 0 or 0.1, lying and 0.22 or 0.8, 0.6, 1.4, 10)
+    if blunt then
+        local rest = toWalls(x, y, z, dx, dy, 10 * amount, lying and PI or 0.7, 0.8, 3.4, lying and 0 or 0.1, lying and 0.22 or 0.8, 0.6, 1.4)
+        spatter(x, y, z, dx, dy, 11 * amount * rest, blow(), lying and 0 or 0.1, lying and 0.22 or 0.8, true)
+    else throw(x, y, z, dx, dy, 11 * amount, lying and PI or 0.7, 0.8, 3.4, lying and 0 or 0.1, lying and 0.22 or 0.8, 0.6, 1.4, 10) end
 end
 
 -- Run over by a car.

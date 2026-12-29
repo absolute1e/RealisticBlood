@@ -23,6 +23,9 @@ KINDS={
  'speck':marks('speck',128,128,16,range(12),[(.31,.21)],8,12,True), 'splash':marks('wall',128,128,16,range(12),[(.31,.26)],4,12),
  'drop':marks('spot',64,64,16,[*range(0,8),*range(16,20)],[(.10,.09),(.15,.135)],4,24,True), 'streak':marks('spot',64,64,16,[*range(8,16),*range(20,24)],[(.15,.10),(.215,.14)],12,24,True),
  'seam':marks('spot',64,64,16,range(8,12),[(.135,.045)],4,24), 'flesh':dict(sheet='flesh',cw=32,ch=32,row=4,shapes=range(3),cells=[lambda s:s]*2,cols=['meat','meatdry'],sizes=[(.1,.09)],dirs=1,grounds=('all',)),
+ # blunt weapons only (RB_dab): round and oval drops, with a tail, dust, blots
+ 'dot':marks('dab',64,64,32,range(0,12),[(.04,.04),(.066,.066)],4,40,True), 'tear':marks('dab',64,64,32,range(12,24),[(.085,.085),(.13,.13)],12,40,True),
+ 'dust':marks('dab',64,64,32,range(24,32),[(.14,.14),(.21,.21)],4,40,True), 'blot':marks('dab',64,64,32,range(32,40),[(.15,.15),(.205,.205)],4,40,True),
 }
 W2,H2=.58,.3635
 for look,n,sheets in(('pool',12,4),('rag',9,3),('soft',9,3)):
