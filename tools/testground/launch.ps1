@@ -2,7 +2,8 @@
 #   launch.ps1            only says what it would do
 #   launch.ps1 -Go        does it: installs the test ground, adds it to the list of mods, leaves the mark, starts the game through Steam
 #   launch.ps1 -Go -NoBlood    the same with the blood mod taken out of the list of mods (the list as it was is kept in tools/portable/backup)
-param([switch]$Go, [switch]$NoBlood, [int]$Minutes = 9)
+#   launch.ps1 -Go -Direct     starts the program of the game itself, with the options Steam gives it: Steam asks with a window which way to start, and somebody has to click there
+param([switch]$Go, [switch]$NoBlood, [switch]$Direct, [int]$Minutes = 9)
 $ErrorActionPreference = 'Stop'
 $root = 'C:\RealisticBlood'
 $zomboid = Join-Path $env:USERPROFILE 'Zomboid'
@@ -47,8 +48,15 @@ if (Test-Game) { 'The game was started meanwhile, no mark left.'; exit 2 }
 New-Item -ItemType Directory -Force (Split-Path $mark) | Out-Null
 [IO.File]::WriteAllText($mark, [string][DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
 $began = Get-Date
-Start-Process 'steam://rungameid/108600'
-"started through Steam at $($began.ToString('HH:mm:ss'))"
+if ($Direct) {
+    if (-not (Get-Process steam -ErrorAction SilentlyContinue)) { 'Steam is not running, nothing started.'; Remove-Item -LiteralPath $mark -Confirm:$false; exit 5 }
+    $game = 'C:\Program Files (x86)\Steam\steamapps\common\ProjectZomboid'
+    Start-Process "$game\ProjectZomboid64.exe" -ArgumentList '-agentlib:zbNative', '--' -WorkingDirectory $game
+    "started directly at $($began.ToString('HH:mm:ss'))"
+} else {
+    Start-Process 'steam://rungameid/108600'
+    "started through Steam at $($began.ToString('HH:mm:ss'))"
+}
 
 # what the game says
 $console = "$zomboid\console.txt"

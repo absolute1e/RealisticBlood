@@ -106,6 +106,17 @@ local function orders()
     return { wait = tonumber(string.match(line, "wait=(%d+)") or "") or 150, quit = tonumber(string.match(line, "quit=(%d+)") or "") or 2, control = not string.find(line, "control=off", 1, true) }
 end
 
+-- Every five seconds a line says what is being waited for, so that whoever reads the log sees where it stands. While "Load" runs its own line comes every five seconds, and
+-- nothing is added to what it measures.
+local EACH = 5000
+local told = 0
+local function stage(text)
+    local now = getTimestampMs()
+    if now - told < EACH then return end
+    told = now
+    T.log("AUTO stage: " .. text)
+end
+
 -- The click after loading. While the world loads, the game keeps OnRenderTick back until its loading thread has ended, so this runs neither too early nor beside it. Then the
 -- game goes on from the loading screen the way it does after a click: to the state the loading screen itself names as the next one.
 local click = nil
@@ -126,23 +137,56 @@ end)
 Events.OnRenderTick.Add(function()
     if not click then return end
     click.at = click.at or getTimestampMs() + CLICK
-    if getTimestampMs() < click.at then return end
+    if getTimestampMs() < click.at then return stage("loaded, going into the world soon") end
     endClick()
     T.log("AUTO goes into the world without a click")
     local fine, err = pcall(function() forceChangeState(GameLoadingState.new():redirectState()) end)
     if not fine then T.log("AUTO FAILED: " .. tostring(err)) end
 end)
 
-Events.OnGameStart.Add(endClick)
+-- The pause in the world. At every start the game opens its survival guide, and that sets the speed of the game to nothing until somebody closes it. Here it is closed as its
+-- own button does it, and whatever else holds the game is ended by the speed control. Once a second until the game goes on; OnTick does not come in a pause, this event does.
+local awake = nil                 -- there while nobody is at the computer
+
+Events.OnGameStart.Add(function()
+    endClick()
+    local fine, wanted = pcall(function() return getModStorage():exists(BUILD) and orders() end)
+    awake = fine and wanted and { tries = 0, next = 0, pauses = 0 } or nil
+end)
+
+Events.OnTickEvenPaused.Add(function()
+    if not awake or not T.active() or not isGamePaused() then return end
+    local now = getTimestampMs()
+    stage("in the world, paused")
+    if now < awake.next then return end
+    awake.next = now + 1000
+    awake.since = awake.since or now
+    awake.tries = awake.tries + 1
+    local guide = SurvivalGuide and SurvivalGuide.instance
+    local open = guide and guide:isVisible()
+    if awake.tries == 1 then T.log("AUTO pause: the survival guide is " .. (open and "open" or "closed")) end
+    if open then pcall(function() guide:setVisible(false) end) end
+    setGameSpeed(1)
+    getGameTime():setMultiplier(1)
+end)
 
 local auto = nil
 
 Events.OnTick.Add(function()
-    if not auto then return end
+    if awake and awake.since then
+        -- a frame of the world: the game goes on
+        T.log(string.format("AUTO the game goes on, %.1f s after the pause was seen, tries %d", (getTimestampMs() - awake.since) / 1000, awake.tries))
+        if auto and auto.runs then awake.pauses = awake.pauses + 1 end
+        awake.since, awake.tries, awake.next = nil, 0, 0
+    end
+    if not auto then
+        if awake then stage("in the world, building") end
+        return
+    end
     local now = getTimestampMs()
     if auto.quitAt then
-        if now < auto.quitAt then return end
-        auto = nil
+        if now < auto.quitAt then return stage("measured, leaving soon") end
+        auto, awake = nil, nil
         T.log("AUTO leaves the game")
         -- the same as "Quit to desktop" of the menu
         setGameSpeed(1)
@@ -151,11 +195,13 @@ Events.OnTick.Add(function()
         getCore():quitToDesktop()
     elseif auto.runs then
         if T.loadText() then return end
-        T.log("AUTO end")
+        T.log("AUTO end, pauses while it measured: " .. (awake and awake.pauses or 0))
         auto.quitAt = now + auto.quit * 1000
     elseif now >= auto.at then
         auto.runs = true
         T.startLoad(auto.control)
+    else
+        stage(string.format("ready, %d s until the measuring", (auto.at - now) / 1000))
     end
 end)
 
