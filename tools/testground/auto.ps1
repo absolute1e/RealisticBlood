@@ -118,6 +118,10 @@ try {
         if ($log -notmatch 'pauses while it measured: 0\b') { $stuck = 'the measuring: the game was in a pause, this run does not count'; break }
         if ($small) { $stuck = 'the measuring: the window of the game was made small, this run does not count'; break }
         if (-not $launch.HasExited) { $null = $launch.WaitForExit(15000) }
+        # Windows needs a while to take a process of that size away, half a minute has been seen
+        $gone = (Get-Date).AddSeconds(240)
+        while ((Get-Game) -and (Get-Date) -lt $gone) { Start-Sleep -Seconds 2 }
+        if (Get-Game) { $stuck = 'after leaving: four minutes and the process of the game is still there'; break }
         Start-Sleep -Seconds 10
     }
 } finally {
