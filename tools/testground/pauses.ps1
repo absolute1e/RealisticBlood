@@ -38,14 +38,17 @@ if (-not $Id) {
 if ($Start) {
     $name = "pauses_$(Get-Date -Format yyyyMMdd_HHmmss)"
     & "$jdk\jcmd.exe" $Id JFR.start name=blood settings=profile maxsize=300m filename="$logs\$name.jfr"
-    & "$jdk\jcmd.exe" $Id VM.log output="$logs\$name.log" "what=gc*=info,safepoint*=info,deoptimization*=debug,codecache*=info" decorators=utctime,uptime
+    & "$jdk\jcmd.exe" $Id VM.log output="$logs\$name.log" "what=gc*=info,safepoint*=info,deoptimization*=debug,codecache*=info,jit+compilation=debug" decorators=utctime,uptime
     if ($LASTEXITCODE) { "jcmd said no ($LASTEXITCODE)"; exit 3 }
+    & "$jdk\jcmd.exe" $Id Compiler.codecache | Set-Content "$logs\$name.codecache.txt" -Encoding utf8
     [IO.File]::WriteAllText($note, "$Id $name")
     "RECORDING process $Id to $logs\$name.jfr and .log"
 } else {
     if (-not (Test-Path $note)) { 'nothing was started'; exit 4 }
     $old, $name = [IO.File]::ReadAllText($note).Trim() -split ' '
     if ($old -ne "$Id") { "the recording belongs to process $old, this is $Id" ; exit 5 }
+    & "$jdk\jcmd.exe" $Id Compiler.codecache | Add-Content "$logs\$name.codecache.txt" -Encoding utf8
+    Get-Content "$logs\$name.codecache.txt" | Where-Object { $_ -match 'size=|used=|full_count|stopped_count|restarted_count|compilation' }
     & "$jdk\jcmd.exe" $Id JFR.stop name=blood | Select-Object -Last 1
     & "$jdk\jcmd.exe" $Id VM.log output="$logs\$name.log" what=all=off | Out-Null
     Show-Recording "$logs\$name.jfr"
