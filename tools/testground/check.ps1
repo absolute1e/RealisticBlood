@@ -1,4 +1,4 @@
-# Checks the test ground without the game: makes api.lua from the classes and scripts of the installed game, then runs check.lua.
+﻿# Checks the test ground without the game: makes api.lua from the classes and scripts of the installed game, then runs check.lua.
 # The files it makes stay in tools/portable, which is not in the repository.
 param([string[]]$Builds = @())      # letters of builds the button Load is checked with as well
 $ErrorActionPreference = 'Stop'
@@ -52,9 +52,13 @@ $options = [IO.File]::ReadAllText("$p\src-42.23\map\zombie\SandboxOptions.java")
 $null = $s.AppendLine('OPTIONS={' + (('DayNightCycle', 'ClimateCycle', 'FogCycle', 'Zombies' | Where-Object { $options.Contains("`"$_`"") } | ForEach-Object { "['$_']=true" }) -join ',') + '}')
 $tiles = New-Object Collections.Generic.HashSet[string]
 foreach ($l in [IO.File]::ReadLines("$p\tiles.txt")) { $null = $tiles.Add($l.Split('|')[0].Trim()) }
-$need = @([regex]::Matches($lua, '"((?:blends|floors|walls|fencing|fixtures|carpentry)_\w+?_\d+)"') | ForEach-Object { $_.Groups[1].Value })
+$need = @([regex]::Matches($lua, '"((?:blends|floors|walls|fencing|fixtures|carpentry|lighting|vegetation)_\w+?_\d+)"') | ForEach-Object { $_.Groups[1].Value })
 foreach ($i in 0..5) { $need += "blends_grassoverlays_01_$i" }
 foreach ($i in 0..2) { $need += "fixtures_stairs_01_$i" }
+# trees have a picture but no properties
+$null = $tiles.Add('e_americanholly_1_3'); $need += 'e_americanholly_1_3'
+foreach ($i in 16..23) { $need += "floors_rugs_01_$i" }
+foreach ($i in 0..111) { $need += "radio_tower_$i" }
 $null = $s.AppendLine('TILES={' + (($need | Select-Object -Unique | Where-Object { $tiles.Contains($_) } | ForEach-Object { "['$_']=true" }) -join ',') + '}')
 $scripts = (Get-ChildItem "$game\media\scripts" -Recurse -Filter *.txt | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
 $names = @([regex]::Matches($lua, '"Base\.(\w+)"') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
