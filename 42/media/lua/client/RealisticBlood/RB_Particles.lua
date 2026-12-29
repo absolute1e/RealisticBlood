@@ -115,6 +115,7 @@ local MARKS = {
     -- what a blow with something blunt leaves
     dot = { sheet = "dab", first = 0, small = true }, tear = { sheet = "dab", first = 12, small = true },
     dust = { sheet = "dab", first = 24, small = true }, blot = { sheet = "dab", first = 32, small = true },
+    line = { sheet = "spot", cells = Shapes.STREAKS, small = true },
 }
 local recent = {}      -- by name: the shapes used last
 
@@ -225,21 +226,31 @@ local function addSpot(tile, x, y, size, vx, vy, height)
 end
 
 -- The same from a blow with something blunt: small drops most of all, fine dust, some with a tail, now and then a blot, and never the shape or the
--- kind that lies beside it. how: "few" are the small ones of a wound that drips, "last" is the deadly blow, with more blots.
+-- kind that lies beside it. how: "few" are the small ones of a wound that drips and of a
+-- first blow, without blots, "last" is the deadly blow, with more of them. A number: a line of that half length, along the way it flew;
+-- less than 0: one of the last blow, which must be seen however much lies there.
 local lastDab, sameDab = nil, 0
 local function addDab(tile, x, y, vx, vy, height, how)
     if not shows(tile) then return end
     local pool = not height and RB.Pools.at(x, y, tile.z)
     if pool and not RB.Pools.isDry(pool) then return end
-    if Drops.melt(tile, nil, x, y, 0) then return end
     local speed, few = sqrt(vx * vx + vy * vy), how == "few"
+    local line = type(how) == "number" and speed > 0.01
+    if not (line and how < 0) and Drops.melt(tile, nil, x, y, 0) then return end
+    if line then
+        how = math.abs(how)
+        if not height then x, y = RB.keepOff(tile, x, y, how * 0.5) end
+        local m = lay("line", tile, x, y, how, vx / speed, vy / speed, height, nil, shapeApart("line", tile, x, y, Floor.shapes("line")))
+        m.over = pool ~= nil
+        return
+    end
     local name, along
     for _ = 1, 3 do
         local k = RB.rnd(0, 1)
         if k < 0.42 then name, along = "dot", RB.chance(0.55) and 0.04 or 0.066
         elseif k < (few and 0.58 or 0.64) then name, along = "dust", RB.chance(0.6) and 0.14 or 0.21
-        elseif k < (how == "last" and 0.8 or 0.93) then name, along = "tear", RB.chance(0.6) and 0.085 or 0.13
-        else name, along = "blot", (few or RB.chance(0.6)) and 0.15 or 0.205 end
+        elseif few or k < (how == "last" and 0.8 or 0.93) then name, along = "tear", RB.chance(0.6) and 0.085 or 0.13
+        else name, along = "blot", RB.chance(0.6) and 0.15 or 0.205 end
         -- what falls straight down has no tail
         if name == "tear" and speed < 0.35 then name, along = "dot", 0.066 end
         if name ~= lastDab or name == "dot" and sameDab < 2 then break end

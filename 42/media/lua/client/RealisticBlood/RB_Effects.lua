@@ -134,22 +134,83 @@ end
 
 ---------------------------------------------------------------- blows with something blunt
 
--- Every blow goes its own way. much: how many drops, wide: half angle, reach: how far they get, near: how many stay by the feet,
--- aside: it goes off to one side. never the same twice running.
+-- A blow leaves lines, long drops with a tail that point the way it went, and small drops around them, most of them by the feet.
+-- Every blow goes its own way, never the same twice running. cone: half angle of the lines, lines and much: how many lines and drops there are of
+-- the usual, wide: half angle of the drops, reach: how far they get, near: how many stay by the feet.
 local BLOWS = {
-    { much = 1.2, wide = 0.22, reach = 1.2, near = 0.45 },                   -- a narrow jet
-    { much = 1.3, wide = 1.15, reach = 0.9, near = 0.6 },                    -- wide
-    { much = 1, wide = 0.45, reach = 1, near = 0.55, aside = true },         -- to one side
-    { much = 1.15, wide = 2.2, reach = 0.6, near = 0.85 },                   -- all around the feet
-    { much = 0.35, wide = 0.7, reach = 0.9, near = 0.6 },                    -- hardly any
+    { cone = 0.25, lines = 1, much = 0.9, wide = 0.35, reach = 1.1, near = 0.55 },          -- narrow
+    { cone = 0.62, lines = 1.15, much = 1.1, wide = 1.1, reach = 0.9, near = 0.6 },        -- wide
+    { cone = 0.32, lines = 1, much = 1, wide = 0.6, reach = 1, near = 0.6, aside = true }, -- a little to one side
+    { cone = 0.42, lines = 0.9, much = 1.2, wide = 2.2, reach = 0.6, near = 0.85 },        -- the drops all around the feet
 }
+local HARDLY = { cone = 0.25, lines = 0.4, much = 0.35, wide = 0.7, reach = 0.8, near = 0.7 }     -- hardly any: only a first blow, and seldom
 local lastBlow = 0
 
-local function blow()
+local function blow(first)
+    if first and RB.chance(0.15) then return HARDLY end
     local k = lastBlow
     while k == lastBlow do k = 1 + ZombRand(#BLOWS) end
     lastBlow = k
     return BLOWS[k]
+end
+
+-- Into the air, so that it comes down `far` tiles away. what: see Drops.dab. Returns false if there is no room for it.
+local function lob(x, y, z, a, far, rise, what)
+    if left <= 0 then return false end
+    -- so long it is in the air, and so fast it has to be
+    local t = max(0.1, (rise + sqrt(rise * rise + 4 * Path.FALL * max(0.02, z - home.z))) / (2 * Path.FALL))
+    local p = Drops.add(x, y, z + RB.rnd(-0.03, 0.03), cos(a) * far / t, sin(a) * far / t, rise, RB.rnd(0.5, 0.95) * own.size, 0.03, "mark", home)
+    if not p then return false end
+    p.dab = what
+    left = left - 1
+    return true
+end
+
+-- The lines. Each has an angle and a distance of its own, spread evenly with some disorder, and the next one another length: no two lie side by side.
+-- strength: 0 for the first blow, 1 for the third and later ones, 2 for the last one to the head. rest: the share that does not go to a wall.
+local LINES = { 0.14, 0.20, 0.275 }
+local laid = {}
+
+local function lines(x, y, z, dx, dy, strength, style, up0, up1, rest, power)
+    local base = atan2(dy, dx) + own.lean * 0.6 + (style.aside and (RB.chance(0.5) and 1 or -1) * RB.rnd(0.2, 0.4) or 0)
+    local cone = style.cone * (low and 1.5 or 1) * RB.rnd(0.85, 1.2)
+    local n = strength == 0 and RB.rnd(2, 3.4) or strength < 2 and RB.rnd(3, 4) + strength * 0.4 or RB.rnd(3.8, 4.8)
+    n = max(1, whole(n * style.lines * rest * power * RB.amount() * min(1.15, max(0.85, own.drops)) - 0.2))
+    if rest <= 0.2 then return end
+    local start, size = RB.rnd(0, 1), ZombRand(3)
+    local force = (0.6 + 0.4 * RB.force()) * (low and 0.7 or 1) * (strength == 0 and 0.8 or 1)
+    for i = 1, n do
+        local a = base + (n > 1 and ((i - 0.5) / n * 2 - 1) or 0) * cone + RB.bell() * (0.1 + cone * 0.35)
+        local far = (0.32 + 0.95 * ((start + i * 0.618) % 1)) * force
+        if RB.chance(strength == 0 and 0.02 or 0.07) then far = far + RB.rnd(0.4, 0.8) end
+        -- not on top of one of the same blow
+        for j = 1, (i - 1) * 2 do
+            local k = (j - 1) % (i - 1) + 1
+            local b, c = laid[k * 2 - 1], laid[k * 2]
+            if (cos(a) * far - b) ^ 2 + (sin(a) * far - c) ^ 2 < 0.045 then far = far + 0.17 end
+        end
+        laid[i * 2 - 1], laid[i * 2] = cos(a) * far, sin(a) * far
+        size = (size + 1 + ZombRand(2)) % 3
+        -- short and middle ones at first, long ones at last, all kinds between
+        local k = strength == 0 and (size == 2 and RB.chance(0.5) and 2 or 1) or strength == 2 and (size == 0 and 2 or 3) or size == 2 and RB.chance(0.45) and 1 or 1 + size
+        local long = LINES[k]
+        if Path.free(home, x, y, z, cos(a), sin(a), far + 0.2) >= far + 0.2 and not lob(x, y, z, a, far, RB.rnd(min(up0, up1 * 0.6), max(up0, up1 * 0.6)) * 0.6, strength == 2 and -long or long) then return end
+    end
+end
+
+-- n drops that come down where they are meant to: most of them by the feet, few further off. They are heavy and fly low. what: see Drops.dab.
+local function spatter(x, y, z, dx, dy, n, style, up0, up1, what)
+    local base = atan2(dy, dx) + own.lean
+    local wide = (low and 1.6 or 1) * style.wide * (0.6 + 0.4 * own.wide)
+    local up, force = up1 * 0.6, 0.6 + 0.4 * RB.force()
+    for _ = 1, whole(n * style.much * own.drops) do
+        local near = RB.chance(style.near)
+        local far = (near and RB.rnd(0.08, 0.5) or RB.chance(0.85) and RB.rnd(0.45, 0.95) or RB.rnd(0.95, 1.4)) * style.reach * force * own.reach * (low and 0.7 or 1)
+        local a = base + RB.bell() * wide * (near and 2.2 or 1.5)
+        -- before a wall it falls down: what gets there was thrown by toWalls
+        far = min(far, max(0.03, Path.free(home, x, y, z, cos(a), sin(a), far + 0.12) - 0.12))
+        if not lob(x, y, z, a, far, RB.rnd(min(up0, up), max(up0, up)) * 0.7, what) then return end
+    end
 end
 
 -- What of n drops thrown like this comes to a wall flies there. Returns the share of the others: those are for the floor.
@@ -167,29 +228,6 @@ local function toWalls(x, y, z, dx, dy, n, spread, v0, v1, up0, up1, size0, size
         end
     end
     return n > 0 and 1 - there / n or 1
-end
-
--- n drops that come down where they are meant to: most of them by the feet, few further off. They are heavy and fly low.
--- last: the deadly blow, with more blots.
-local function spatter(x, y, z, dx, dy, n, style, up0, up1, last)
-    local base = atan2(dy, dx) + own.lean + (style.aside and (RB.chance(0.5) and 1 or -1) * RB.rnd(0.6, 1.5) or 0)
-    local wide = (low and 1.6 or 1) * style.wide * (0.6 + 0.4 * own.wide)
-    local up, force = up1 * 0.6, 0.6 + 0.4 * RB.force()
-    n = min(whole(n * style.much * own.drops), left)
-    for _ = 1, n do
-        local near = RB.chance(style.near)
-        local far = (near and RB.rnd(0.08, 0.5) or RB.chance(0.8) and RB.rnd(0.45, 0.95) or RB.rnd(0.95, 1.5)) * style.reach * force * own.reach * (low and 0.7 or 1)
-        local a = base + RB.bell() * wide * (near and 2.2 or 1.5)
-        -- before a wall it falls down: what gets there was thrown by toWalls
-        far = min(far, max(0.03, Path.free(home, x, y, z, cos(a), sin(a), far + 0.12) - 0.12))
-        local rise = RB.rnd(min(up0, up), max(up0, up)) * 0.7
-        -- so long it is in the air, and so fast it has to be
-        local t = max(0.1, (rise + sqrt(rise * rise + 4 * Path.FALL * max(0.02, z - home.z))) / (2 * Path.FALL))
-        local p = Drops.add(x, y, z + RB.rnd(-0.03, 0.03), cos(a) * far / t, sin(a) * far / t, rise, RB.rnd(0.5, 0.95) * own.size, 0.03, "mark", home)
-        if not p then return end
-        p.dab = last and "last" or "all"
-        left = left - 1
-    end
 end
 
 ---------------------------------------------------------------- marks where the blood comes down
@@ -408,7 +446,10 @@ function Effects.hit(kind, x, y, z, dx, dy, up0, up1, o)
         if head then puff(ox, oy, z, dx, dy, 0.95 * HEAD * cloud, 0.32 * min(1.3, power)) end
         fan(ox, oy, z, dx, dy, tilt, (head and 3 or 1.5) * power, 0.8 * open, 0.6 * high, 0.35, 0.6, RB.chance(head and 0.6 or 0.35) and 1 or 0, 0.02)
         local rest = toWalls(ox, oy, z, dx, dy, 5.5 * power * amount, 0.45 * wide, 0.8, 1.4 + 1.3 * power, up0, up1 * 0.6, 0.5, 0.95)
-        spatter(ox, oy, z, dx, dy, 5.5 * power * amount * (o.much or 1) * rest, blow(), up0, up1, o.last)
+        local much, first = o.much or 1, o.before == 0 and not o.last and o.kind == "blunt"      -- not a foot
+        local style = blow(first)
+        lines(ox, oy, z, dx, dy, o.last and head and 2 or first and 0 or min(1, max(1, o.before or 1) * 0.5), style, up0, up1, rest, power)
+        spatter(ox, oy, z, dx, dy, 1.1 * power * amount * much * rest, style, up0, up1, o.last and "last" or first and "few" or "all")
     end
 end
 
@@ -438,14 +479,14 @@ function Effects.crush(tile, x, y, z, dx, dy, lying, blunt)
         comeDown(x, y, z, dx, dy, 1, 0, 0, 4, PI, 1, 0.8, nil)
     elseif blunt and Path.free(tile, x, y, z, dx, dy, 2.4) >= 2.4 then
         -- the fan of each is another one: thick and short, wide and thin, off to one side (before a wall it stays as it is)
-        local k = RB.rnd(0.35, 1.65)
-        local a = atan2(dy, dx) + RB.bell() * 0.9
-        comeDown(x, y, z, cos(a), sin(a), 2.2 * RB.rnd(0.55, 1.1), k, 2.25 - k, RB.rnd(2.5, 5.5), RB.rnd(0.2, 1.1), 1, RB.rnd(0.75, 1.05), nil)
+        local k = RB.rnd(0.35, 1.35)
+        local a = atan2(dy, dx) + RB.bell() * 0.5
+        comeDown(x, y, z, cos(a), sin(a), 2.2 * RB.rnd(0.55, 1.1), k, 1.7 - k, RB.rnd(2, 4), RB.rnd(0.2, 0.8), 1, RB.rnd(0.75, 1.05), nil)
     else comeDown(x, y, z, dx, dy, 2.2, 1, 1, 4, 0.5, 1, 0.9, nil) end
     throw(x, y, z, dx, dy, 6, 0.9, 0.8, 2.6, lying and 0 or 0.2, lying and 0.2 or 0.9, 0.7, 1.2, 0, "flesh")
     if blunt then
         local rest = toWalls(x, y, z, dx, dy, 10 * amount, lying and PI or 0.7, 0.8, 3.4, lying and 0 or 0.1, lying and 0.22 or 0.8, 0.6, 1.4)
-        spatter(x, y, z, dx, dy, 11 * amount * rest, blow(), lying and 0 or 0.1, lying and 0.22 or 0.8, true)
+        spatter(x, y, z, dx, dy, 3.5 * amount * rest, blow(), lying and 0 or 0.1, lying and 0.22 or 0.8, "last")
     else throw(x, y, z, dx, dy, 11 * amount, lying and PI or 0.7, 0.8, 3.4, lying and 0 or 0.1, lying and 0.22 or 0.8, 0.6, 1.4, 10) end
 end
 

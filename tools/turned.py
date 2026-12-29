@@ -26,6 +26,8 @@ KINDS={
  # blunt weapons only (RB_dab): round and oval drops, with a tail, dust, blots
  'dot':marks('dab',64,64,32,range(0,12),[(.04,.04),(.066,.066)],4,40,True), 'tear':marks('dab',64,64,32,range(12,24),[(.085,.085),(.13,.13)],12,40,True),
  'dust':marks('dab',64,64,32,range(24,32),[(.14,.14),(.21,.21)],4,40,True), 'blot':marks('dab',64,64,32,range(32,40),[(.15,.15),(.205,.205)],4,40,True),
+ # the drops with a tail of 'streak' once more, for blunt weapons: three lengths and twice as many directions
+ 'line':marks('spot',64,64,16,[*range(8,16),*range(20,24)],[(.14,.08),(.20,.115),(.275,.13)],24,24,True),
 }
 W2,H2=.58,.3635
 for look,n,sheets in(('pool',12,4),('rag',9,3),('soft',9,3)):

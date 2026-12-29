@@ -19,7 +19,7 @@ local BLEED = {
     chop    = { flow = 1, fade = 3, drip = 20 },
     bullet  = { flow = 1.3, fade = 4, drip = 25 },
     shotgun = { flow = 1.8, fade = 4, drip = 25 },
-    blunt   = { flow = 0.4, fade = 1.4, drip = 3 },       -- a few drops by the feet
+    blunt   = { flow = 0.5, fade = 2, drip = 4 },       -- a few drops by the feet
 }
 -- Something blunt breaks the skin little by little: how much blood the first blow to a place gives, the second and so on, and the last one to the head.
 local BLOWS, LAST_BLOW = { 0.4, 0.6, 0.75, 0.85 }, 1.35
@@ -185,7 +185,7 @@ local function updateWound(w, dt)
     if w.age > w.drip or not chr:getCurrentSquare() then return false end
     local rate = w.flow * exp(-w.age / w.fade)
     -- while the body goes down it sprinkles once more
-    if w.blunt and w.diedAt then rate = max(rate, 0.7) end
+    if w.blunt and w.diedAt then rate = max(rate, 0.6) end
     -- The stream pulses while it is strong.
     local pulse = rate > 0.5 and (0.6 + 0.8 * max(0, sin(w.age * 7.5))) or 1
     w.owed = w.owed + max(rate * pulse, 0.07) * dt * RB.flowAmount()
