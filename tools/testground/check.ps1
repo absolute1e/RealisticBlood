@@ -1,5 +1,6 @@
 # Checks the test ground without the game: makes api.lua from the classes and scripts of the installed game, then runs check.lua.
 # The files it makes stay in tools/portable, which is not in the repository.
+param([string[]]$Builds = @())      # letters of builds the button Load is checked with as well
 $ErrorActionPreference = 'Stop'
 $root = 'C:\RealisticBlood'
 $p = "$root\tools\portable"
@@ -104,7 +105,7 @@ if (-not ($first -match 'all of the test ground|^FAIL')) { 'FAIL the checks of t
 $rbt = "$root/tools/testground/RealisticBloodTest/42/media/lua/client/RealisticBloodTest".Replace('\', '/')
 & "$p\jdk\bin\java.exe" -cp out Host "$root/42/media/lua/client".Replace('\', '/') mock.lua "$out/pass.lua" "$rbt/RBT_Site.lua" "$rbt/RBT_Test.lua" "$root/tools/testground/clean.lua".Replace('\', '/') 2>$null | Where-Object { $_ -match '^(ok|FAIL|LUA ERROR|  )' } | Select-Object -First 25
 # the button "Load" against the present blood mod and the builds it will be used with
-foreach ($v in '', 'H', 'J', 'K', 'L') {
+foreach ($v in @('') + $Builds) {
     $lua = if ($v) { "$p\build-$v\RealisticBlood\42\media\lua\client" } else { "$root\42\media\lua\client" }
     if (-not (Test-Path $lua)) { continue }
     "load, blood mod $(if ($v) { "test $v" } else { 'as it is now' })"

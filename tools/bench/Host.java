@@ -10,6 +10,7 @@ public class Host {
     fn(env,"nanos",(f,n)->{f.push((double)System.nanoTime());return 1;});
     com.sun.management.ThreadMXBean bean=(com.sun.management.ThreadMXBean)java.lang.management.ManagementFactory.getThreadMXBean(); long me=Thread.currentThread().threadId();
     fn(env,"allocated",(f,n)->{f.push((double)bean.getThreadAllocatedBytes(me));return 1;});
+    fn(env,"uptime",(f,n)->{f.push((double)java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime()/1000);return 1;}); fn(env,"nap",(f,n)->{long w=(long)((Double)f.get(0)*1e6); if(w>0)java.util.concurrent.locks.LockSupport.parkNanos(w); return 0;});
     fn(env,"openOut",(f,n)->{try{if(out!=System.out)out.close(); out=new PrintStream(f.get(0).equals("/dev/null")?OutputStream.nullOutputStream():new BufferedOutputStream(new FileOutputStream((String)f.get(0))));}catch(IOException x){throw new RuntimeException(x);}return 0;});
     fn(env,"emit",(f,n)->{StringBuilder b=new StringBuilder(); for(int i=0;i<n;i++){Object o=f.get(i); if(i>0)b.append(' '); b.append(o instanceof Double d?String.format(Locale.ROOT,"%.4f",d):String.valueOf(o));} out.println(b); return 0;});
     String root=a[0]; Set<String> done=new HashSet<>();
