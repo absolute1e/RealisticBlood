@@ -108,6 +108,8 @@ if (-not ($first -match 'all of the test ground|^FAIL')) { 'FAIL the checks of t
 [IO.File]::WriteAllText("$out\pass.lua", 'local r=require require=function(m) if string.find(m,"RealisticBloodTest",1,true) then return end return r(m) end', $utf)
 $rbt = "$root/tools/testground/RealisticBloodTest/42/media/lua/client/RealisticBloodTest".Replace('\', '/')
 & "$p\jdk\bin\java.exe" -cp out Host "$root/42/media/lua/client".Replace('\', '/') mock.lua "$out/pass.lua" "$rbt/RBT_Site.lua" "$rbt/RBT_Test.lua" "$root/tools/testground/clean.lua".Replace('\', '/') 2>$null | Where-Object { $_ -match '^(ok|FAIL|LUA ERROR|  )' } | Select-Object -First 25
+# what it writes down about puddles, with the newest build
+& "$p\jdk\bin\java.exe" -cp out Host "$root/42/media/lua/client".Replace('\', '/') mock.lua "$out/pass.lua" "$rbt/RBT_Site.lua" "$rbt/RBT_Test.lua" "$rbt/RBT_Grow.lua" "$root/tools/testground/grow.lua".Replace('\', '/') 2>$null | Where-Object { $_ -match '^(ok|FAIL|LUA ERROR|  )' } | Select-Object -First 25
 # the button "Load" against the present blood mod and the builds it will be used with
 foreach ($v in @('') + $Builds) {
     $lua = if ($v) { "$p\build-$v\RealisticBlood\42\media\lua\client" } else { "$root\42\media\lua\client" }
