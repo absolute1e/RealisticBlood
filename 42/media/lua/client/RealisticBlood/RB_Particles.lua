@@ -330,8 +330,8 @@ end
 function Drops.seam(x, y, tz, dx, dy, length, pool)
     local tile = RB.tile(floor(x), floor(y), tz)
     if not tile.solid then return end
-    local m = lay("seam", tile, x + dx * length * 0.4, y + dy * length * 0.4, length, dx, dy, nil, RB.now + RB.rnd(0, 2))
-    m.appear, m.dry = RB.rnd(1.5, 3), pool.dry * RB.rnd(0.3, 0.6)
+    local m = lay("seam", tile, x + dx * length * 0.4, y + dy * length * 0.4, length, dx, dy, nil, pool.born + pool.grow * RB.rnd(0.55, 0.8))
+    m.appear, m.dry = pool.grow * 0.5, pool.dry * RB.rnd(0.3, 0.6)
 end
 
 -- Blood spreading in water.

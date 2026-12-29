@@ -536,4 +536,16 @@ function Body.reset()
     Body.asked = 0
 end
 
+-- True if the body has lost its head or a limb. Only Real Limbs knows that (its own cuts and those of the mods it knows); without it nothing is ever cut off.
+local LOST = { "head", "leftArm", "rightArm", "leftForearm", "rightForearm", "leftHand", "rightHand", "leftLeg", "rightLeg", "leftShin", "rightShin", "leftFoot", "rightFoot" }
+function Body.severed(chr)
+    if not chr or not RealLimbs_isMissing then return false end
+    for i = 1, #LOST do
+        local fine, gone = pcall(RealLimbs_isMissing, chr, LOST[i])
+        if not fine then return false end
+        if gone == true then return true end
+    end
+    return false
+end
+
 return Body

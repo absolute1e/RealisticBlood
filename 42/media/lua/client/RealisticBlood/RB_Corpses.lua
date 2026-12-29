@@ -144,7 +144,9 @@ local function bleed(death, body, delay)
     x, y, z = onFloor(x, y, z, bx, by)
     if not x then return end
     lie.x, lie.y, lie.angle = bx, by, angle
-    local p = Pools.start(lie, x, y, z, death.size, delay, death.time)
+    -- a cut off head or limb bleeds as fast as a cut neck; it may have come off only after the death
+    if death.more and death.class ~= "severed" and Body.severed(death.chr) then death.class, death.more = "severed", min(death.more, RB.rnd(-4, -2) + RB.rnd(-1, 1)) end
+    local p = Pools.start(lie, x, y, z, death.size, delay, death.more)
     if p then p.body = body end
     death.pool, death.bledAt = p, RB.now
     death.bodyX, death.bodyY = thing:getX(), thing:getY()
@@ -161,7 +163,7 @@ end
 
 ---------------------------------------------------------------- death
 
--- death: part, hand, size, cause, time (seconds until the puddle is whole).
+-- death: part, hand, size, cause, more (seconds its puddle takes longer than others).
 function Corpses.died(zombie, death)
     local data = zombie:getModData()
     data.RB_id, data.RB_part, data.RB_x, data.RB_pool = nextId, nil, nil, nil
@@ -220,7 +222,7 @@ local function follow(d)
         -- Only its corpse is still to come. If somebody drags it on before that, no more comes out here.
         d.nextLook = RB.now + CHECK
         local p = d.pool
-        if p and not p.gone and not p.wasCut and Pools.grows(p) and Body.moved(chr, d.seen) and abs(d.seen.x - d.restX) + abs(d.seen.y - d.restY) > 0.3 then Pools.cut(p) end
+        if p and not p.gone and not p.wasCut and RB.now < p.born + p.grow and Body.moved(chr, d.seen) and abs(d.seen.x - d.restX) + abs(d.seen.y - d.restY) > 0.3 then Pools.cut(p) end
         return age < 600
     end
     d.nextLook = RB.now + (age < 60 and CHECK or 1)
@@ -270,7 +272,7 @@ local function moved(body, data)
     local dx, dy, far = RB.normalize(x - ox, y - oy)
     if far < 0.3 then return end
     -- Whatever had not run out yet runs out here. A body never gives more than it had.
-    local left, time = Pools.takeRest(data.RB_pool)
+    local left = Pools.takeRest(data.RB_pool)
     if not left and not Pools.isWet(ox, oy, oz) then return end
     local home = RB.tile(floor(ox), floor(oy), oz)
     local reach = min(far, 2.4)
@@ -283,7 +285,7 @@ local function moved(body, data)
     data.RB_pool = nil
     if left and left > 0.02 then
         lie.x, lie.y, lie.angle = bx, by, angle
-        local p = Pools.start(lie, x, y, z, { 0.72, 0.72 }, 0.8, max(8, time) * RB.growSpeed())
+        local p = Pools.start(lie, x, y, z, { 0.72, 0.72 }, 0.8)
         if p then
             Pools.limit(p, left)
             p.body = body

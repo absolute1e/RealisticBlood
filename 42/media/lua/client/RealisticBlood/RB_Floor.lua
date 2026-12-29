@@ -602,120 +602,10 @@ local function refresh(m)
     return m.hung ~= nil
 end
 
----------------------------------------------------------------- puddles that grow
--- A puddle grows for up to two and a half minutes. Drawn by the mod each frame it would cost a dozen calls all that time, so it grows as a part of the floor: every second frame of its
--- growth has a picture. The outline it has reached lies there in full, the next one comes in over it little by little, and when that is whole the one below is taken away.
--- Every change makes the game draw the picture of the chunk anew. So all puddles of a chunk take their steps together, more seldom the slower they grow.
+---------------------------------------------------------------- the work of a frame
 
 Floor.frame = 0
-local QUICK, SLOW, PART = 0.45, 3, 0.18      -- seconds between two steps, and how much of the next outline comes in with one
-local FEW = 5                                -- with more puddles than this the steps are further apart, up to twice
-local CHUNKS, OUTLINES = 2, 4                -- in one frame: chunks that are looked after, and outlines that are cut into pieces, which is the costly part
-local outlines = 0
-
-function Floor.dropSteps(p)
-    local steps = p.steps
-    p.steps = nil
-    for i = 1, #steps do Floor.takeDown(steps[i]) end
-end
-
--- One outline of a puddle, as a mark of its own.
-local function newStep(p, id, turned, layer, frame)
-    local s = { id = id, turned = turned, layer = layer, frame = frame, isPool = true, size = p.size, zoom = p.zoom, shape = p.shape, dir = p.dir, x = p.x, y = p.y,
-        midX = p.midX, midY = p.midY, tile = p.tile, chunk = p.chunk, hung = {} }
-    if not plan(s) then return nil end
-    return s
-end
-
-local function showStep(p, id, turned, layer, frame, alpha)
-    alpha = floor(alpha * 50 + 0.5) / 50
-    if alpha < MIN then return true end
-    local steps, s = p.steps, nil
-    for i = 1, #steps do
-        if steps[i].id == id then s = steps[i] end
-    end
-    if not s then
-        outlines = outlines + 1
-        s = newStep(p, id, turned, layer, frame)
-        if not s then return false end
-        steps[#steps + 1] = s
-        for k = 1, #s.places do
-            if not addPiece(s, s.places[k], layer, frame, alpha) then return false end
-        end
-        s.alpha = alpha
-    elseif s.alpha ~= alpha then
-        s.alpha = alpha
-        for k = 1, #s.hung do setLook(s.hung[k], frame, alpha) end
-        dirtyPlaces(s)
-    end
-    s.at = Floor.frame
-    return true
-end
-
--- Brings one puddle up to date. Returns the seconds until it should be looked at again.
-local function growOn(p)
-    local stage = RB.Pools.stage(p)
-    if not stage then return max(0.02, p.born - RB.now + 0.02) end
-    local frame, whole = stage.frame, p.full or 14
-    local all = 1 - RB.washed(p, p.tile)
-    if all <= 0 then return SLOW end
-    p.steps = p.steps or {}
-    local done = min(whole, floor(frame / 2) * 2)
-    local fine = true
-    if done > 0 then fine = showStep(p, done, done < 14 and p.kind .. "_" .. done or p.kind, FRESH, 0, all) end
-    if done < whole and fine then
-        local next = done + 2
-        fine = showStep(p, next, next < 14 and p.kind .. "_" .. next or p.kind, FRESH, 0, all * (frame - done) / 2)
-    end
-    if fine and frame > 12 and p.kind == "pool" and not p.full then fine = showStep(p, 0, p.kind, GLOSS, 6, 0.16 * p.tile.mat.gloss * all * (frame - 12) / 2) end
-    if not fine then
-        -- a part of the map or a sheet is not there yet
-        Floor.dropSteps(p)
-        return 0.5
-    end
-    local steps, n = p.steps, 0
-    for i = 1, #steps do
-        local s = steps[i]
-        if s.at == Floor.frame then
-            n = n + 1
-            steps[n] = s
-        else Floor.takeDown(s) end
-    end
-    for i = #steps, n + 1, -1 do steps[i] = nil end
-    -- how fast it grows now, in frames a second
-    local speed = 28 * max(0.02, 1 - (RB.now - p.born) / p.grow) / p.grow
-    return max(QUICK, min(SLOW, 2 * PART / speed))
-end
-
--- A new puddle: its chunk does not wait for the next step of the others.
-function Floor.growSoon(p) p.chunk.growAt = min(p.chunk.growAt or p.born, p.born) end
-
-function Floor.grow(list)
-    local busy, apart = 0, max(1, min(2, #list / FEW))
-    outlines = 0
-    for i = 1, #list do
-        local p = list[i]
-        local c = p.chunk
-        if c.growFrame ~= Floor.frame and busy < CHUNKS and RB.now >= (c.growAt or 0) then
-            busy = busy + 1
-            c.growFrame, c.growAt = Floor.frame, RB.now + SLOW
-        end
-        if c.growFrame == Floor.frame and not p.gone then
-            if outlines >= OUTLINES then c.growAt = RB.now       -- the others of this chunk with the next frame
-            elseif Floor.takes(p) then
-                local fine, wait = pcall(growOn, p)
-                if not fine then
-                    print("[RB] a puddle could not grow as a part of the floor: " .. tostring(wait))
-                    p.noFloor = true
-                else c.growAt = min(c.growAt, RB.now + wait * apart) end
-            end
-            -- snow has fallen, or it failed: the mod draws it
-            if p.steps and not Floor.takes(p) then Floor.dropSteps(p) end
-        end
-    end
-end
-
----------------------------------------------------------------- the work of a framelocal queue, first, last = {}, 1, 0        -- marks waiting to be hung up
+local queue, first, last = {}, 1, 0        -- marks waiting to be hung up
 local loading = 0                 -- frames in which more may be done
 
 function Floor.add(m)
@@ -796,8 +686,6 @@ local function hangQueue()
             local n = tryHangUp(m)
             if not n and not m.noFloor then m.chunk.pending = true end
             if n then
-                -- in the same frame, so nothing is seen of it
-                if m.steps then Floor.dropSteps(m) end
                 budget = budget - n
                 m.refreshAt = RB.now + nextChange(m)
                 if n == 0 then m.noFloor = true end
@@ -848,26 +736,19 @@ function Floor.shows(m) return m.hung ~= nil end
 ---------------------------------------------------------------- the map comes and goes
 
 -- The pictures were lost with the old floor objects: hang everything up again.
-local function lose(m)
-    for k = 1, #m.hung do
-        local p = m.hung[k]
-        local cell = p.cell
-        -- a part of it may lie on a neighbour that was there all the time
-        if cell and cells[keyOf(cell.x, cell.y, cell.z, cell.axis)] == cell then remove(p) else giveBack(p) end
-    end
-    m.hung = nil
-end
-
 local function forget(c)
-    c.growAt = nil
     for pass = 1, 2 do
         local list = pass == 1 and c.marks or c.pools
         for i = 1, #list do
             local m = list[i]
-            if m.hung then lose(m) end
-            if m.steps then
-                for k = 1, #m.steps do lose(m.steps[k]) end
-                m.steps = nil
+            if m.hung then
+                for k = 1, #m.hung do
+                    local p = m.hung[k]
+                    local cell = p.cell
+                    -- a part of it may lie on a neighbour that was there all the time
+                    if cell and cells[keyOf(cell.x, cell.y, cell.z, cell.axis)] == cell then remove(p) else giveBack(p) end
+                end
+                m.hung = nil
             end
             m.planned = nil
             if not m.gone and not m.isLive and RB.now >= m.born then Floor.add(m) end
@@ -916,10 +797,6 @@ function Floor.rehang(c, cx, cy)
             local m = list[i]
             local x, y = m.midX or m.x, m.midY or m.y
             m.planned = nil
-            if m.steps then
-                Floor.dropSteps(m)
-                c.growAt = nil
-            end
             if m.hung and not m.gone and x > cx * 8 - 2 and x < cx * 8 + 10 and y > cy * 8 - 2 and y < cy * 8 + 10 then
                 Floor.takeDown(m)
                 Floor.add(m)

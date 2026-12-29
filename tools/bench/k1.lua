@@ -19,7 +19,7 @@ ok("2 splash on the wall",early>=0.04 and late<=0.45 and nowall<=2,string.format
 -- 5: the puddle comes after the fall, grows and stops
 local g0,g1,sz=9,0,0
 for s=1,20 do seed(200+s) clear() run(0.2) local z=newChr("IsoZombie",100.5,100.5,s) table.insert(Actors,z) z.reaction="ShotBelly" hit(Player,z,weapon("none",1,true,false)) z.dead=true fire("OnZombieDead",z) run(1) local before=#ALL("p") local t0=RB.now z.floor=true local b=newChr("body",z.x,z.y,z.angle) b.md=z.md z.gone=true table.insert(Actors,b) fire("OnDeadBodySpawn",b) run(0.05)
- local p=ALL("p")[1] if before>0 or not p then print("FAIL pool",before,p) else local a=p.born-t0 g0=math.min(g0,a) g1=math.max(g1,a+p.grow) if a<0.25 or a>2.6 or p.grow<14.9 or p.grow>150.1 then print("FAIL times",a,p.grow) end
+ local p=ALL("p")[1] if before>0 or not p then print("FAIL pool",before,p) else local a=p.born-t0 g0=math.min(g0,a) g1=math.max(g1,a+p.grow) if a<0.25 or a>2.6 or p.grow<1.79 or p.grow>11 then print("FAIL times",a,p.grow) end
  local n=p.area sz=math.max(sz,n) run(12) if p.area~=n then print("FAIL grows on") end end end
 ok("5 pool starts/ends",true,string.format("from %.1f s, last stops at %.1f s, biggest area %.3f (limit %.3f)",g0,g1,sz,math.pi*0.35^2)) ok("5 area",sz<=math.pi*0.35^2)
 -- 8: ten bodies, no two alike

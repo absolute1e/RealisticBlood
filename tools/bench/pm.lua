@@ -1,0 +1,4 @@
+-- The same puddles in two versions, for pm.py: with the same time to grow every picture must be the same, pixel by pixel, from the first moment until it is dry. Growing, whole, cut short, a rest, on three floors.
+local R=RealisticBlood setTick(1/60) local tag=string.match(R.VERSION,"test (%u)") or "P" R.isLate=function() return false end
+for k,mat in ipairs({"Concrete","Ceramic","Grass"}) do for what=1,3 do seed(k*1000003+what*7) for i=1,5 do R.rnd(0,1) end clear() World.defaultMat=mat run(.2) Player.x=103 Player.y=103 local p=R.Pools.start({x=100.6,y=100.4,angle=.4},100.2,100.3,0,{.95,.95},.1) if what==3 then R.Pools.limit(p,p.area*.4) end p.grow=5
+ local from=p.born for i,at in ipairs({.6,1.5,2.5,3.5,4.6,7,60,400}) do while R.now<from+at do fire("OnTick") fire("RenderOpaqueObjectsInWorld",0,1,1,0) if what==2 and i==3 then R.Pools.cut(p) end end snap("shots/pm_"..tag.."_"..k..what.."_"..i..".txt") end end end print("ok   puddles of "..tag)

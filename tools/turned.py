@@ -33,8 +33,8 @@ KINDS={
 W2,H2=.58,.3635
 for look,n,sheets in(('pool',12,4),('rag',9,3),('soft',9,3)):
     KINDS[look]=dict(sheet=None,cw=128,ch=80,row=8,shapes=range(n),cells=[lambda s,f=f:(s%3)*30+f for f in(14,17,20,23,26,28,29)],cols=['wet']*5+['dry','shine'],sizes=[(W2*.72,H2*.72),(W2*.95,H2*.95)],dirs=8,look=look,grounds=(('hard',) if look=='pool' else ('soft',)))
-    # puddles on their way: they grow through these outlines (Floor.grow), and one whose body was taken away keeps the one it had then, fresh and dry (RB_Pools: CUTS)
-    for f in(2,4,6,8,10,12): KINDS['%s_%d'%(look,f)]=dict(KINDS[look],cells=[lambda s,f=f:(s%3)*30+f]*2,cols=['wet','dry'])
+    # puddles that stopped growing half way, because the body was taken away: the outline they had then, fresh and dry (RB_Pools: CUTS)
+    for f in(6,10): KINDS['%s_%d'%(look,f)]=dict(KINDS[look],cells=[lambda s,f=f:(s%3)*30+f]*2,cols=['wet','dry'])
 cache={}
 def cell(k,s,c):
     n=KINDS[k]['sheet'] or '%s_%d'%(KINDS[k]['look'],s//3)

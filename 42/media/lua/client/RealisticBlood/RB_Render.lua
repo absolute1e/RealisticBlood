@@ -618,8 +618,7 @@ local function makeLive(view, pi)
             list[n] = m
             if onScreen and RB.now >= m.born and (m.pieces or m.onGrass or m.kind == "run" or m.kind == "trail" or laying > 0) then
                 if not m.pieces and not m.onGrass and m.kind ~= "trail" then laying = laying - 1 end
-                -- a growing puddle is a part of the floor from the start (Floor.grow)
-                if not m.isPool then putMark(m, pi) elseif not Floor.takes(m) then putPool(m, pi) end
+                if m.isPool then putPool(m, pi) else putMark(m, pi) end
             end
         end
     end
