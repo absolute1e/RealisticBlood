@@ -1,0 +1,11 @@
+-- A horde, with the settings of the friend's game of 30 December (quality high, puddles 2): sixteen killed by one bomb, then an automatic shotgun into forty. Calls and time of the mod, for two versions.
+local R=RealisticBlood setTick(1/60) Opts.quality.value=3 Opts.poolSize.value=2 local calls=0 local real=Renderer.renderPoly Renderer.renderPoly=function(...) calls=calls+1 return real(...) end
+local gun=weapon("none",1.4,true,true) gun.both=true
+local function frames(n,t,c) for i=1,n do local a=nanos() fire("OnTick") calls=0 fire("RenderOpaqueObjectsInWorld",0,1,1,0) fire("OnPostRender") t[#t+1]=(nanos()-a)/1e6 c[#c+1]=calls end end
+local function tell(n,t,c) local s,q,m=0,0,0 for i=1,#t do s=s+t[i] q=q+c[i] m=math.max(m,c[i]) end table.sort(t) print(string.format("%-34s calls %.0f, most %d | ms %.2f, 99%% %.2f, most %.1f",n,q/#t,m,s/#t,t[math.floor(#t*.99)],t[#t])) end
+local function fall(Z) for _,z in ipairs(Z) do local b=newChr("body",z.x,z.y,z.angle) b.pose="back" b.md=z:getModData() z.gone=true table.insert(Actors,b) fire("OnDeadBodySpawn",b) end end
+for _,way in ipairs({"warm up","measured"}) do seed(31) clear() World.defaultMat="Concrete" run(.2) Player.x=100.5 Player.y=100.5 local Z={}
+ for i=1,16 do local a=i*2.4 local z=newChr("IsoZombie",100.5+math.cos(a)*(1.2+i*.2),100.5+math.sin(a)*(1.2+i*.2),i) z.pose="stands" table.insert(Actors,z) Z[i]=z end
+ local t,c={},{} fire("OnThrowableExplode",{getExplosionRange=function() return 7 end},getCell():getGridSquare(100,100,0)) for _,z in ipairs(Z) do z.dead=true fire("OnZombieDead",z) z.floor=true z.pose="back" end frames(60,{},{}) fall(Z) frames(600,t,c) if way=="measured" then tell("bomb, 16 puddles, 10 s",t,c) end
+ t,c={},{} local n=0 for k=1,40 do local z=newChr("IsoZombie",96+k%8*1.3,96+math.floor(k/8)*1.7,k) z.pose="stands" z.reaction=k%3==0 and "ShotHeadFwd" or "ShotChest" table.insert(Actors,z) Player.x=z.x+3 Player.y=z.y+1 for s=1,2 do for i=1,9 do fire("OnWeaponHitCharacter",Player,z,gun,1) end frames(12,t,c) end z.dead=true fire("OnZombieDead",z) z.floor=true z.pose="back" frames(4,t,c) fall({z}) end
+ if way=="measured" then tell("automatic shotgun, 40 killed",t,c) print("  marks laid",R.Store.made) t,c={},{} frames(900,{},{}) frames(120,t,c) tell("15 s later",t,c) end end
