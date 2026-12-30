@@ -4,7 +4,7 @@ require "PZAPI/ModOptions"
 RealisticBlood = RealisticBlood or {}
 local RB = RealisticBlood
 
-RB.VERSION = "3.1.1"
+RB.VERSION = "3.2.0"
 RB.now = 0            -- seconds of unpaused play time since the world was loaded
 RB.raining = false
 

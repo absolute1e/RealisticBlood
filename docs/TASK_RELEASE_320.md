@@ -54,6 +54,8 @@ modversion в 42/mod.info не меняй, в main ничего не отпра�
 
 # Состояние и шаги
 
+Выпущено 30.12.2026: `main` f32894a, работа «Отправка мода в Telegram» 52659885264 прошла с первого раза.
+
 - Коммит готов: `f32894a` в `tools/portable/release-main` (чистая копия `main`, LF, поверх 6988090). Не коммитить из `tools/portable/github`: там у файлов CRLF, `send_mod.sh` сломается.
 - Вход: только `git credential-manager github login --device --no-ui`, код вводит пользователь. На компьютере нет сохранённых входов. Потом `github list` (должен быть absolute1e) и `push --dry-run`. Помощника задавать явно: `-c credential.helper= -c credential.helper=manager`, иначе `helper-selector` откроет окно.
 - После слова «выпускаем»: сверить, что `main` это 6988090; один раз `push origin main`; ждать работу по api.github.com (без входа видны шаги и итог); при сбое не повторять и прислать текст ошибки (для него нужен вход, поэтому прочитать до выхода); `github logout absolute1e`; версия 3.2.0 здесь в `42/mod.info` и `RB_Core.lua`.
