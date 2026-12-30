@@ -12,17 +12,26 @@ local floor, min, max, abs, cos, sin = math.floor, math.min, math.max, math.abs,
 ---------------------------------------------------------------- sheets
 
 -- count: shapes in the sheet. across: how many cells one row holds.
+-- Width and height must be powers of two. The game keeps a picture in a texture whose sides are rounded up to one, and counts the parts of it from
+-- there: of a sheet 1536 high it would show pieces of two neighbouring pictures, cut off along a straight line. tools/bench/sheets.py looks after it.
 local function sheet(name, w, h, cellW, cellH, count)
     return { file = "media/textures/RB/RB_" .. name .. ".png", du = cellW / w, dv = cellH / h, across = floor(w / cellW), count = count }
 end
 
 Shapes.sheets = {
-    spot = sheet("spot", 1024, 1024, 64, 64, 16),       -- 0-7 fell from above, 8-15 flew in along +x
-    speck = sheet("speck", 1024, 2048, 128, 128, 8),    -- a scatter of fine dots, thinning out along +x
-    burst = sheet("burst", 2048, 1536, 192, 96, 8),     -- what a whole hit leaves: a fan of blots and dots along +x
-    spray = sheet("spray", 2048, 1536, 192, 96, 8),     -- thinner: what flies furthest
-    wall = sheet("wall", 1024, 2048, 128, 128, 8),      -- dark middle, pale halo, blots and dots
-    run = sheet("run", 256, 2048, 32, 128, 8),
+    spot = sheet("spot", 1024, 2048, 64, 64, 24),       -- Shapes.DROPS fell from above, Shapes.STREAKS flew in along +x
+    dab = sheet("dab", 2048, 2048, 64, 64, 40),         -- blunt weapons: 0-11 round and oval drops, 12-23 with a tail along +x, 24-31 dust, 32-39 blots
+    speck = sheet("speck", 2048, 2048, 128, 128, 12),   -- a scatter of fine dots, thinning out along +x
+    burst = sheet("burst", 2048, 2048, 192, 96, 12),    -- what a whole hit leaves: a fan of blots and dots along +x
+    spray = sheet("spray", 2048, 2048, 192, 96, 12),    -- thinner: what flies furthest
+    wall = sheet("wall", 2048, 2048, 128, 128, 12),     -- dark middle, pale halo, blots and dots
+    run = sheet("run", 256, 2048, 32, 128, 8),          -- short runs, those of test G
+    tall = sheet("tall", 256, 2048, 32, 128, 8),        -- the same for long runs, in the colours of blood, made by tools/tall.py
+    -- the fresh and the dry layer in one, for walls inside and outside: tools/faces.py
+    wall_in = sheet("wall_in", 2048, 2048, 128, 128, 12), wall_out = sheet("wall_out", 2048, 2048, 128, 128, 12),
+    spot_in = sheet("spot_in", 1024, 2048, 64, 64, 24), spot_out = sheet("spot_out", 1024, 2048, 64, 64, 24),
+    speck_in = sheet("speck_in", 2048, 2048, 128, 128, 12), speck_out = sheet("speck_out", 2048, 2048, 128, 128, 12),
+    run_out = sheet("run_out", 256, 2048, 32, 128, 8),
     mist = sheet("mist", 1024, 2048, 128, 128, 8),
     thread = sheet("thread", 512, 512, 64, 32, 8),
     long = sheet("long", 1024, 1024, 128, 64, 8),
@@ -52,13 +61,31 @@ function Shapes.preload()
     end
 end
 
--- Picks a shape at random, but never the one picked just before.
-function Shapes.pick(s, from, to)
-    from, to = from or 0, to or s.count - 1
-    local k = from + ZombRand(to - from + 1)
-    if k == s.last then k = from + (k - from + 1) % (to - from + 1) end
-    s.last = k
+-- The two kinds of shapes in the sheet "spot". Saves know a mark by the number of its shape, so new ones only go to the end of a sheet.
+Shapes.DROPS = { 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19 }
+Shapes.STREAKS = { 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23 }
+
+-- A number from 0 to n - 1 at random, but none of the last few that `memory` was asked for.
+function Shapes.fresh(memory, n)
+    local keep = min(4, floor(n / 3))
+    local k = 0
+    for _ = 1, 12 do
+        k = ZombRand(n)
+        local used = false
+        for i = 1, keep do used = used or memory[i] == k end
+        if not used then break end
+    end
+    for i = keep, 2, -1 do memory[i] = memory[i - 1] end
+    memory[1] = k
     return k
+end
+
+-- Picks a shape of a sheet, or one of a list of its shapes.
+function Shapes.pick(s, list)
+    local of = list or s
+    if not of.recent then of.recent = {} end
+    local k = Shapes.fresh(of.recent, list and #list or s.count)
+    return list and list[k + 1] or k
 end
 
 ---------------------------------------------------------------- outlines of puddles
@@ -156,6 +183,50 @@ local function set(poly, p, q, along, across, dx, dy, flip)
     push(poly, p - ax + bx, q - ay + by, 0, 1)
 end
 
+-- Images of a picture without what lies in a rectangle of the map, given in pixels.
+function Shapes.without(pieces, x0, x1, y0, y1)
+    local list = {}
+    local function keep(p)
+        if band.n < 3 then return end
+        local P, Q, U, V = band.p, band.q, band.u, band.v
+        local size = 0
+        for i = 1, band.n do
+            local k = i % band.n + 1
+            size = size + P[i] * Q[k] - P[k] * Q[i]
+        end
+        if abs(size) < 6 then return end      -- three pixels
+        local i = 2
+        while i < band.n do
+            local k, l = i + 1, min(band.n, i + 2)
+            list[#list + 1] = { tile = p.tile, x = p.x, y = p.y, z = p.z, axis = p.axis, late = p.late, hole = p.hole, mark = p.mark,
+                x1 = P[1], y1 = Q[1], x2 = P[i], y2 = Q[i], x3 = P[k], y3 = Q[k], x4 = P[l], y4 = Q[l],
+                u1 = U[1], v1 = V[1], u2 = U[i], v2 = V[i], u3 = U[k], v3 = V[k], u4 = U[l], v4 = V[l] }
+            i = i + 2
+        end
+    end
+    for i = 1, #pieces do
+        local p = pieces[i]
+        if max(max(p.x1, p.x2), max(p.x3, p.x4)) <= x0 or min(min(p.x1, p.x2), min(p.x3, p.x4)) >= x1
+            or max(max(p.y1, p.y2), max(p.y3, p.y4)) <= y0 or min(min(p.y1, p.y2), min(p.y3, p.y4)) >= y1 then list[#list + 1] = p
+        else
+            shape.n = 0
+            push(shape, p.x1, p.y1, p.u1, p.v1)
+            push(shape, p.x2, p.y2, p.u2, p.v2)
+            push(shape, p.x3, p.y3, p.u3, p.v3)
+            push(shape, p.x4, p.y4, p.u4, p.v4)
+            cut(shape, band, 1, 0, x0)
+            keep(p)
+            cut(shape, band, -1, 0, -x1)
+            keep(p)
+            cutBox(shape, band, x0, x1, -99999999, y0)
+            keep(p)
+            cutBox(shape, band, x0, x1, y1, 99999999)
+            keep(p)
+        end
+    end
+    return list
+end
+
 ---------------------------------------------------------------- pieces
 -- A quad has one depth for all of it, while the floor under it slopes away from the camera and a wall comes
 -- closer. So a large mark is cut into strips of nearly equal depth, and each lies just above its nearest
@@ -164,6 +235,9 @@ end
 local STRIP = 0.3
 local WALL_STRIP = 0.75   -- on a wall nothing but furniture can stand in front of it
 local ABOVE = 0.015
+-- In the depth maps of the game the face of a wall is up to 0.15 (counted as x + y + 2z) nearer to the camera than the edge of its tile, a window up to
+-- 0.35. With less than that the near side of every strip sinks into the wall: a pale line across the blood.
+local ON_WALL, ON_WINDOW = 0.1, 0.2
 
 local function nearest(poly, a, b)
     local low, high = 99999999, -99999999
@@ -176,7 +250,7 @@ local function nearest(poly, a, b)
 end
 
 -- place(p, q) gives the point in the world.
-local function addQuads(list, poly, tile, place, least)
+local function addQuads(list, poly, tile, place, least, above)
     local n = poly.n
     if n < 3 then return end
     local P, Q, U, V = poly.p, poly.q, poly.u, poly.v
@@ -189,7 +263,7 @@ local function addQuads(list, poly, tile, place, least)
         high = max(high, x + y + 2 * z)
     end
     sx, sy, sz = sx / n, sy / n, sz / n
-    local lift = max(least, (high - sx - sy - 2 * sz) / 2 + ABOVE)
+    local lift = max(least, (high - sx - sy - 2 * sz) / 2 + (above or ABOVE))
     local i = 2
     while i < n do
         local k = i + 1
@@ -203,18 +277,18 @@ local function addQuads(list, poly, tile, place, least)
     end
 end
 
-local function addStrips(list, poly, a, b, tile, place, least, strip)
+local function addStrips(list, poly, a, b, tile, place, least, strip, above)
     local low, high = nearest(poly, a, b)
     local n = max(1, math.ceil((high - low) / (strip or STRIP) - 0.05))
     if n == 1 then
-        addQuads(list, poly, tile, place, least)
+        addQuads(list, poly, tile, place, least, above)
         return
     end
     local step = (high - low) / n
     for i = 1, n do
         cut(poly, spare, a, b, low + step * i)
         cut(spare, band, -a, -b, -(low + step * (i - 1)))
-        addQuads(list, band, tile, place, least)
+        addQuads(list, band, tile, place, least, above)
     end
 end
 
@@ -253,7 +327,7 @@ local function isOpen(home, x0, x1, y0, y1)
     for y = y0, y1 do
         for x = x0, x1 do
             local tile = RB.tile(x, y, home.z)
-            if not tile.solid or tile.stairs or tile.box or not Shapes.reach(home, x, y) then return false end
+            if not tile.solid or tile.stairs or tile.box and not tile.box.light or not Shapes.reach(home, x, y) then return false end
             if x > x0 and RB.blocked(tile, RB.tile(x - 1, y, home.z)) or y > y0 and RB.blocked(tile, RB.tile(x, y - 1, home.z)) then return false end
         end
     end
@@ -296,21 +370,205 @@ function Shapes.onFloor(home, x, y, along, across, dx, dy, flip, height)
     return list
 end
 
+-- The same for a puddle where rugs lie: what is beside them and what is on them, as two lists. Nil if there is no rug.
+function Shapes.onRugs(home, x, y, along, across, dx, dy, flip)
+    set(shape, x, y, along, across, dx, dy, flip)
+    local x0, x1 = nearest(shape, 1, 0)
+    local y0, y1 = nearest(shape, 0, 1)
+    local any = false
+    for ty = floor(y0), floor(y1) do
+        for tx = floor(x0), floor(x1) do any = any or RB.tile(tx, ty, home.z).rug ~= nil end
+    end
+    if not any then return nil end
+    local beside, on = {}, {}
+    local function part(list, tile, a, b, c, d)
+        if b <= a or d <= c then return end
+        cutBox(shape, tilePart, a, b, c, d)
+        addStrips(list, tilePart, 1, 1, tile, onFloor, 0.02)
+    end
+    for ty = floor(y0), floor(y1) do
+        for tx = floor(x0), floor(x1) do
+            local tile = RB.tile(tx, ty, home.z)
+            if tile.solid and Shapes.reach(home, tx, ty) then
+                local z = home.z
+                local a = tx + (x0 < tx + EDGE and RB.blocked(tile, RB.tile(tx - 1, ty, z)) and EDGE or 0)
+                local b = tx + 1 - (x1 > tx + 1 - EDGE and RB.blocked(tile, RB.tile(tx + 1, ty, z)) and EDGE or 0)
+                local c = ty + (y0 < ty + EDGE and RB.blocked(tile, RB.tile(tx, ty - 1, z)) and EDGE or 0)
+                local d = ty + 1 - (y1 > ty + 1 - EDGE and RB.blocked(tile, RB.tile(tx, ty + 1, z)) and EDGE or 0)
+                ground = tile
+                local r = tile.rug
+                if r then
+                    local ra, rb, rc, rd = max(a, tx + r[1]), min(b, tx + r[2]), max(c, ty + r[3]), min(d, ty + r[4])
+                    part(on, tile, ra, rb, rc, rd)
+                    part(beside, tile, a, ra, c, d)
+                    part(beside, tile, rb, b, c, d)
+                    part(beside, tile, ra, rb, c, rc)
+                    part(beside, tile, ra, rb, rd, d)
+                else part(beside, tile, a, b, c, d) end
+            end
+        end
+    end
+    return beside, on
+end
+
+-- An upright picture of the floor (RB_Floor) as a few level bands that lie on open, flat ground. (left, top): its upper left corner on the map in
+-- pixels, (u, v): its place in the sheet, all in pixels. size: of the sheet. Nil if there is a wall, furniture or an edge under it.
+local BAND = 16      -- height of a band in pixels, half a tile of depth
+function Shapes.picture(tile, left, top, w, h, u, v, size)
+    local flat = top + tile.z * 192
+    local x0, x1 = (left / 64 + flat / 32) / 2, ((left + w) / 64 + (flat + h) / 32) / 2
+    local y0, y1 = (flat / 32 - (left + w) / 64) / 2, ((flat + h) / 32 - left / 64) / 2
+    if not isOpen(tile, floor(x0), floor(x1), floor(y0), floor(y1)) then return nil end
+    local list = {}
+    local n = max(1, floor(h / BAND + 0.5))
+    for i = 1, n do
+        local a, b = h * (i - 1) / n, h * i / n
+        local X, near, far = (left + w / 2) / 64, (flat + b) / 32, (flat + a) / 32
+        local lift = (near - far) / 4 + ABOVE
+        local x, y = (X + (near + far) / 2) / 2 + lift, ((near + far) / 2 - X) / 2 + lift
+        list[i] = { tile = tile, x = x, y = y, z = tile.z, x1 = left, y1 = top + a, x2 = left + w, y2 = top + a, x3 = left + w, y3 = top + b, x4 = left, y4 = top + b,
+            u1 = u / size, v1 = (v + a) / size, u2 = (u + w) / size, v2 = (v + a) / size, u3 = (u + w) / size, v3 = (v + b) / size, u4 = u / size, v4 = (v + b) / size }
+    end
+    return list
+end
+
 local METRES = 2.45   -- in one floor level
 Shapes.METRES = METRES
 
 local plane = 0
-local function lookingEast(p, q) return plane, p, q / METRES end
-local function lookingSouth(p, q) return p, plane, q / METRES end
+
+-- The wall of a tile on its west side (axis 1) or north side (axis 2): what stands there if blood can lie on it, or nil.
+local function wallOf(tile, axis)
+    local edge = RB.edge(tile, RB.tile(tile.x - (axis == 1 and 1 or 0), tile.y - (axis == 1 and 0 or 1), tile.z))
+    if edge and edge.wall and not edge.mesh then return edge end
+    return nil
+end
+
+-- A wall as if it were unrolled into one plane. u is the place along the wall the mark was made on; each part of it, one tile long, is found by its number, counted from
+-- there. Around a corner the wall goes on with the other axis: of two walls that meet, both are seen if one looks south and the other east.
+-- Gives tile, axis, and how a place u on it is found: along = sign * u + shift, plane: where the wall stands. Nil where the wall ends.
+-- outer: the last step went around an outer corner.
+local part = { tile = nil, axis = 0, sign = 1, shift = 0, plane = 0, edge = nil, outer = false }
+local function partOf(tile, axis, plane, number)
+    local start = axis == 1 and tile.y or tile.x
+    part.tile, part.axis, part.sign, part.shift, part.plane, part.edge, part.outer = tile, axis, 1, 0, plane, wallOf(tile, axis), false
+    if not part.edge then return nil end
+    local step = number > 0 and 1 or -1
+    for k = step, number, step do
+        local now, way = part.tile, part.axis
+        part.outer = false
+        local to = way == 1 and now.y or now.x
+        -- which end of this part the unrolled wall goes on at
+        local up = (part.sign > 0) == (step > 0)
+        local straight = RB.tile(now.x + (way == 2 and (up and 1 or -1) or 0), now.y + (way == 1 and (up and 1 or -1) or 0), now.z)
+        local u = start + (step > 0 and k or k + 1)      -- the edge between the two parts
+        local inside = part.plane - (way == 1 and now.x or now.y)     -- how far the face is off the edge of the tile
+        if not up and wallOf(now, 3 - way) then
+            -- into a corner: the other wall of the same tile
+            part.axis, part.plane = 3 - way, to + inside
+            part.sign, part.shift = -part.sign, (way == 1 and now.y or now.x)
+            part.shift = (part.axis == 1 and now.y or now.x) - part.sign * u
+        elseif wallOf(straight, way) and not (up and RB.edge(now, straight)) then part.tile = straight
+        elseif up and not RB.edge(now, straight) then
+            -- around an outer corner
+            local other = RB.tile(now.x + (way == 2 and 1 or -1), now.y + (way == 2 and -1 or 1), now.z)
+            if not wallOf(other, 3 - way) then return nil end
+            part.tile, part.axis, part.plane, part.outer = other, 3 - way, to + 1 + inside, true
+            part.sign = -part.sign
+            part.shift = (part.axis == 1 and other.y or other.x) + 1 - part.sign * u
+        else return nil end
+        part.edge = wallOf(part.tile, part.axis)
+    end
+    return part
+end
+
+-- The same for one place u: the tile and the axis of the wall there, x and y. Nil if there is no wall.
+function Shapes.wallAt(tile, axis, x, y, u)
+    local start = axis == 1 and tile.y or tile.x
+    local w = partOf(tile, axis, axis == 1 and x or y, floor(u) - start)
+    if not w then return nil end
+    local along = w.sign * u + w.shift
+    return w.tile, w.axis, w.axis == 1 and w.plane or along, w.axis == 1 and along or w.plane
+end
+
+local sign, shift = 1, 0
+local OFF = 0.035
+local function lookingEast(p, q) return plane, sign * p + shift, q / METRES end
+local function lookingSouth(p, q) return sign * p + shift, plane, q / METRES end
+
+-- One part of a picture on a wall, between the places u0 and u1 and the heights low and high.
+local function addPart(list, tile, axis, u0, u1, low, high, above, late, hole)
+    cutBox(shape, tilePart, u0, u1, low * METRES, high * METRES)
+    if tilePart.n < 3 then return end
+    local from = #list
+    -- What covers a place on a wall in the picture stands further in front of it the higher the place is: at the height z a body that lies there is 4z nearer to the
+    -- camera. So only blood near the floor has to be cut into strips; higher up one piece is enough, and each piece costs a draw call.
+    local lowest = 99999999
+    for i = 1, tilePart.n do lowest = min(lowest, tilePart.q[i]) end
+    local strip = max(WALL_STRIP, 3.5 * (lowest / METRES - tile.z))
+    addStrips(list, tilePart, sign, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, strip, above)
+    for i = from + 1, #list do list[i].axis, list[i].late, list[i].hole = axis, late, hole end
+end
 
 -- Lays a picture on a face that looks east (axis 1, x is fixed) or south (axis 2, y is fixed). u: place along
--- the face in tiles, z: height in levels; along and across are in metres. m: from, to, bottom, top (ends of the face).
+-- the face in tiles, z: height in levels; along and across are in metres. m: wall, and for other things from, to, bottom, top (ends of the face).
+-- On a wall it goes on over the edges of the tiles, around corners, over the frames of windows and over their glass. Only an empty window has nothing to lie on.
+-- Pieces that belong to a window have late = true: the game draws windows after the rest of the world, and their blood has to come after them.
 function Shapes.onWall(tile, axis, x, y, z, along, across, angle, flip, m)
     local list = {}
     local u = axis == 1 and y or x
-    plane = axis == 1 and x or y
     set(shape, u, z * METRES, along, across, cos(angle), sin(angle), flip)
-    cutBox(shape, tilePart, m.from or -99999999, m.to or 99999999, m.bottom * METRES, (m.top or 99) * METRES)
-    addStrips(list, tilePart, 1, 2 / METRES, tile, axis == 1 and lookingEast or lookingSouth, 0.05, WALL_STRIP)
+    if not m.wall then
+        plane, sign, shift = axis == 1 and x or y, 1, 0
+        addPart(list, tile, axis, m.from or -99999999, m.to or 99999999, m.bottom, m.top or 99, ON_WALL)
+        return list
+    end
+    local low, high = nearest(shape, 1, 0)
+    local start = axis == 1 and tile.y or tile.x
+    local wall = axis == 1 and x or y
+    -- Where the wall is plain and straight, the parts on neighbouring tiles make one picture as well: `whole`. It is drawn as long as those tiles have the same light and none of
+    -- them is cut away (RB_Render).
+    local tiles, highest = {}, nil
+    for number = floor(low) - start, floor(high) - start do
+        local w = tiles and partOf(tile, axis, wall, number)
+        if w and w.axis == axis and w.sign == 1 and w.shift == 0 and not w.outer and not w.edge.hole and (highest or w.edge.top) == w.edge.top then
+            tiles[#tiles + 1], highest = w.tile, w.edge.top
+        else tiles = nil end
+    end
+    if tiles and #tiles > 1 then
+        local whole = {}
+        plane, sign, shift = wall, 1, 0
+        addPart(whole, tile, axis, floor(low), floor(high) + 1, tile.z, tile.z + min(0.97, highest), ON_WALL, false, nil)
+        list.whole, list.tiles = whole, tiles
+    end
+    for number = floor(low) - start, floor(high) - start do
+        -- blood lies a little in front of the wall: at an outer corner both sides reach that much further, or the edge between them stays clean
+        local over0, over1 = 0, 0
+        if number >= 0 and number < floor(high) - start then
+            local w = partOf(tile, axis, wall, number + 1)
+            if w and w.outer then over1 = OFF end
+        end
+        if number <= 0 and number > floor(low) - start then
+            local w = partOf(tile, axis, wall, number - 1)
+            if w and w.outer then over0 = OFF end
+        end
+        local w = partOf(tile, axis, wall, number)
+        if w then
+            if w.outer and number > 0 then over0 = OFF elseif w.outer then over1 = OFF end
+            plane, sign, shift = w.plane, w.sign, w.shift
+            local on, way, edge = w.tile, w.axis, w.edge
+            local u0, u1, bottom, top = start + number - over0, start + number + 1 + over1, on.z, on.z + min(0.97, edge.top)
+            local hole = edge.hole
+            local above = hole and ON_WINDOW or ON_WALL
+            if hole ~= "open" then addPart(list, on, way, u0, u1, bottom, top, above, hole ~= nil, hole)
+            else
+                local side = RB.HOLE_SIDE
+                addPart(list, on, way, u0, u1, bottom, on.z + RB.HOLE_LOW, above, true, hole)
+                addPart(list, on, way, u0, u1, on.z + RB.HOLE_HIGH, top, above, true, hole)
+                addPart(list, on, way, u0, u0 + side, on.z + RB.HOLE_LOW, on.z + RB.HOLE_HIGH, above, true, hole)
+                addPart(list, on, way, u1 - side, u1, on.z + RB.HOLE_LOW, on.z + RB.HOLE_HIGH, above, true, hole)
+            end
+        end
+    end
     return list
 end

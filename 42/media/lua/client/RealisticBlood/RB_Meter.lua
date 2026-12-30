@@ -30,6 +30,7 @@ end
 local short, long = newWindow(), newWindow()   -- half a second for the screen, five seconds for the file
 local clock, counted = 0, 0                    -- when the present section began, and the images drawn until then
 local frameCost, lastFrame = 0, 0
+local spent = {}        -- of this frame, by section
 local lines = {}
 
 ---------------------------------------------------------------- measuring
@@ -45,6 +46,7 @@ function Meter.lap(section)
     local t, q = now - clock, Meter.quads - counted
     clock, counted = now, Meter.quads
     frameCost = frameCost + t
+    spent[section] = (spent[section] or 0) + t
     short.cost[section], long.cost[section] = short.cost[section] + t, long.cost[section] + t
     short.quads[section], long.quads[section] = short.quads[section] + q, long.quads[section] + q
 end
@@ -73,14 +75,20 @@ end
 local function watchHits(now, cost, frame)
     for i = #watched, 1, -1 do
         local h = watched[i]
-        h.worst, h.longest = max(h.worst, cost), max(h.longest, frame)
+        if cost > h.worst then
+            h.worst, h.parts = cost, ""
+            for k = 1, #SECTIONS do
+                if (spent[SECTIONS[k]] or 0) >= 1 then h.parts = h.parts .. " " .. SECTIONS[k] .. " " .. floor(spent[SECTIONS[k]]) end
+            end
+        end
+        h.longest = max(h.longest, frame)
         if now - h.at >= 1000 then
             table.remove(watched, i)
             print(string.format("[RB] HIT %s from %.1f tiles, targets %s, pellets %s | particles %s (mist %s, threads %s, drops %s, flesh %s), made in %s ms", h.weapon,
                 h.distance, floor(h.targets), floor(h.pellets), floor(h.puff + h.thread + h.bit + h.flesh), floor(h.puff), floor(h.thread), floor(h.bit),
                 floor(h.flesh), floor(h.took))
                 .. " | in the next second: marks " .. floor(RB.Store.made - h.marks) .. ", puddles " .. floor(RB.Store.madePools - h.puddles)
-                .. ", worst frame of the mod " .. floor(h.worst) .. " ms, of the game " .. floor(h.longest) .. " ms")
+                .. ", worst frame of the mod " .. floor(h.worst) .. " ms (" .. (h.parts or "") .. " ), of the game " .. floor(h.longest) .. " ms")
         end
     end
 end
@@ -167,6 +175,7 @@ function Meter.frame()
     end
     watchHits(now, frameCost, frame)
     Meter.quads, Meter.bodies, frameCost = 0, 0, 0
+    for k = 1, #SECTIONS do spent[SECTIONS[k]] = 0 end
     local player = getPlayer()
     if player then countCorpses(player:getX(), player:getY(), floor(player:getZ() + 0.01)) end
     if now - long.since >= 5000 then

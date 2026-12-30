@@ -1,45 +1,137 @@
 -- What blood lands on: the floor material of a tile and the solid things standing on it.
 require "RealisticBlood/RB_Core"
+require "RealisticBlood/RB_Things"
 
 local RB = RealisticBlood
 
 -- look: "smooth" keeps blood on top with a clean edge, "soft" soaks it up through fibres, "ragged" breaks it up between
 -- blades or lumps. gloss: shine of wet blood. colours: only for snow, everything else has one of the two sets of RB.colours.
--- mist: colour of the mist over this ground, if not the usual one.
+-- mist: colour of the mist over ground of a strong colour, which shows through it: redder than the usual one, but as bright, so that the cloud looks no denser.
+-- cover: the floor has pale joints that show through thin blood, so it is laid twice there (RB_Floor).
 -- marks: how well small marks show. seams: 1 = joints between boards, 2 = joints both ways.
+local RED_MIST = { 0.45, 0, 0.04 }
 RB.MATERIALS = {
-    Ceramic  = { look = "smooth", gloss = 1, marks = 1, seams = 2 },
+    Ceramic  = { look = "smooth", gloss = 1, marks = 1, seams = 2, cover = true },
+    Tiles    = { look = "smooth", gloss = 0.6, marks = 0.95, cover = true },     -- tiles the game gives no material, see below
     Metal    = { look = "smooth", gloss = 1, marks = 1 },
-    Wood     = { look = "smooth", gloss = 0.8, marks = 1, seams = 1 },
+    Wood     = { look = "smooth", gloss = 0.8, marks = 1, seams = 1, mist = RED_MIST },
     Concrete = { look = "smooth", gloss = 0.6, marks = 0.95 },
-    Carpet   = { look = "soft", gloss = 0, marks = 0.85 },
-    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32, mist = { 0.46, 0.005, 0.085 } },
-    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6, mist = { 0.44, 0.03, 0.07 } },
+    Carpet   = { look = "soft", gloss = 0, marks = 0.85, mist = RED_MIST },
+    Grass    = { look = "ragged", gloss = 0.1, marks = 0.32, mist = RED_MIST },
+    Dirt     = { look = "soft", gloss = 0.1, marks = 0.6, mist = RED_MIST },
     Gravel   = { look = "ragged", gloss = 0.1, marks = 0.6 },
-    Sand     = { look = "soft", gloss = 0, marks = 0.7, mist = { 0.43, 0.03, 0.07 } },
+    Sand     = { look = "soft", gloss = 0, marks = 0.7, mist = RED_MIST },
     Snow     = { look = "soft", gloss = 0, marks = 0.9, colours = { wet = { 0.55, 0.025, 0.035 }, dry = { 0.36, 0.05, 0.05 }, drysmall = { 0.36, 0.05, 0.05 } } },
 }
 RB.MATERIALS.BrokenGlass = RB.MATERIALS.Ceramic
 
+-- Rugs, carpets and door mats: objects of their own that lie on the floor. The game gives the same property to trash and broken glass.
+function RB.isRug(object, props)
+    if props:get("MoveType") ~= "FloorRug" then return false end
+    local sprite = object:getSprite()
+    local name = sprite and sprite:getName()
+    return name ~= nil and not string.find(name, "trash", 1, true) and not string.find(name, "glass", 1, true)
+end
+
+-- The letters of RB_Things and what they stand for.
+local digits, known = {}, {}
+do
+    local all = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    for i = 1, #all do digits[string.sub(all, i, i)] = i - 1 end
+end
+
+-- The part of its tile a rug covers, by the name of its sprite: from and to in x and in y. One of another mod: all of it.
+local cloths = {}
+local WHOLE = { 0, 1, 0, 1 }
+local function clothOf(name)
+    local c = cloths[name]
+    if c then return c end
+    c = WHOLE
+    local set, id = string.match(name, "^(.*)_(%d+)$")
+    local codes = set and RB.THINGS.rugs[set]
+    if codes then
+        local at = tonumber(id) * 4
+        local a, b, e, f = digits[string.sub(codes, at + 1, at + 1)], digits[string.sub(codes, at + 2, at + 2)], digits[string.sub(codes, at + 3, at + 3)], digits[string.sub(codes, at + 4, at + 4)]
+        if a and b and e and f then c = { a / 60, b / 60, e / 60, f / 60 } end
+    end
+    cloths[name] = c
+    return c
+end
+
 local TREE = { x0 = 0.38, x1 = 0.62, y0 = 0.38, y1 = 0.62, top = 2, low = 0, closed = true, rough = true, open = true }
 
--- Floor material and the box of the tallest solid object of a tile. All objects are looked at, so a rug
--- on a wooden floor counts as carpet.
+-- The measured shape of a piece of furniture by the name of its sprite, nil if there is none (walls, things of other mods).
+
+function RB.shapeOf(name)
+    if not name then return nil end
+    local s = known[name]
+    if s == nil then
+        s = false
+        local set, id = string.match(name, "^(.*)_(%d+)$")
+        local codes = set and RB.THINGS.sets[set]
+        if codes then
+            local i = tonumber(id) * 2
+            local a, b = digits[string.sub(codes, i + 1, i + 1)], digits[string.sub(codes, i + 2, i + 2)]
+            if a and b then s = RB.THINGS.shapes[a * 62 + b + 1] or false end
+        end
+        known[name] = s
+    end
+    return s or nil
+end
+
+-- The top of a shape: for each of the 16 rows of the tile from where to where it goes, false for none.
+function RB.rowsOf(shape)
+    if shape.rows then return shape.rows end
+    local rows, text = {}, shape[7]
+    for i = 1, 16 do
+        local from = tonumber(string.sub(text, i * 2 - 1, i * 2 - 1), 16)
+        rows[i] = from and { from, tonumber(string.sub(text, i * 2, i * 2), 16) } or false
+    end
+    shape.rows = rows
+    return rows
+end
+
+-- Whether there is the top of furniture of this height at a point, on whatever tile that is.
+function RB.isTop(x, y, z, top)
+    local tx, ty = math.floor(x), math.floor(y)
+    local b = RB.tile(tx, ty, z).box
+    if not b or not b.on or math.abs(b.top - top) > 0.03 then return false end
+    local row = b.rows[math.floor((y - ty) * 16) + 1]
+    local i = math.floor((x - tx) * 16)
+    return row ~= nil and row ~= false and i >= row[1] and i <= row[2]
+end
+
+-- Floor material and the box of the tallest solid object of a tile. All objects are looked at, so a rug-- on a wooden floor counts as carpet.
 function RB.readSurface(tile, square)
-    local name, box = nil, nil
+    local name, box, rug = nil, nil, nil
     local objects = square:getObjects()
     for i = 0, objects:size() - 1 do
         local object = objects:get(i)
         local props = object:getProperties()
         if props then
             name = props:get("FootstepMaterial") or name
+            -- the game forgot some floors of tiles: floors_interior_tilesandwood_01_32 to 39
+            if not name and props:get("Material") == "Brick" and props:get("MoveType") == "FloorTile" then name = "Tiles" end
+            -- the floor keeps its own material: only what lies on the cloth itself soaks in
+            if RB.isRug(object, props) then rug = clothOf(object:getSprite():getName()) end
             local isTable = object:isTableSurface()
             local solid = props:has(IsoFlagType.solid)
-            if isTable or solid or props:has(IsoFlagType.solidtrans) then
+            local heavy = isTable or solid or props:has(IsoFlagType.solidtrans)
+            local sprite = object:getSprite()
+            local shape = sprite and RB.shapeOf(sprite:getName())
+            if shape then
+                local top = shape[5] / 64
+                if not box or top > box.top then
+                    -- on: blood can lie on it (RB_Floor hangs it there). light: a chair, blood on the floor takes no notice of it.
+                    local through = shape[6] == 1
+                    box = { x0 = shape[1] / 16, x1 = shape[2] / 16, y0 = shape[3] / 16, y1 = shape[4] / 16, top = top, low = through and top - 0.06 or 0, rows = RB.rowsOf(shape), on = sprite:getName(),
+                        closed = heavy and (solid or object:getContainer() ~= nil), light = not heavy }
+                end
+            elseif heavy then
                 local top = object:getSurfaceOffsetNoTable() / 96
                 -- Tall furniture usually has no surface height of its own.
                 if top <= 0.02 then top = solid and 0.72 or 0.36 end
-                if not box or top > box.top then
+                if not box or top > box.top and not box.on then
                     -- Closed furniture has sides down to the floor; an open table only has an edge.
                     local closed = solid or object:getContainer() ~= nil
                     box = { x0 = 0.1, x1 = 0.9, y0 = 0.1, y1 = 0.9, top = top, low = closed and 0 or top - 0.06, closed = closed }
@@ -51,7 +143,7 @@ function RB.readSurface(tile, square)
     tile.snow = getCell():gridSquareIsSnow(tile.x, tile.y, tile.z)
     if tile.snow then name = "Snow" end
     tile.mat = RB.MATERIALS[name] or RB.MATERIALS.Concrete
-    tile.box = box
+    tile.box, tile.rug = box, rug
 end
 
 ---------------------------------------------------------------- edges between tiles
@@ -156,6 +248,18 @@ function RB.edge(a, b)
     if not edge and a.square:isStairBlockedTo(b.square) then return STAIRS end
     return edge
 end
+
+-- The same for the west side (axis 1) or the north side (axis 2) of a tile whose blood is on the screen: a door that is opened is seen at once.
+function RB.edgeNow(tile, axis)
+    local at = axis == 2 and "edgeNAt" or "edgeWAt"
+    if tile[at] and RB.now - tile[at] > 0.25 then tile[at] = -100 end
+    local edge = tile.square and edgeOf(tile, axis == 2)
+    if edge == FREE then return nil end
+    return edge
+end
+
+RB.HOLE_LOW, RB.HOLE_SIDE = HOLE_LOW, HOLE_SIDE
+function RB.besideHole(along) return along <= HOLE_SIDE or along >= 1 - HOLE_SIDE end
 
 -- Blood on the floor stops at walls, closed doors and solid fences, and runs under see-through ones.
 function RB.blocked(a, b)

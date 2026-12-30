@@ -160,8 +160,9 @@ local function hips(chr, expected)
 end
 
 -- Finds the bones from the hips up to `last`. Returns false if they make no sense.
+local hintX, hintY = nil, nil
 local function torso(chr, last)
-    local x, y = chr:getX(), chr:getY()
+    local x, y = hintX or chr:getX(), hintY or chr:getY()
     find(chr, PELVIS, x, y, 0.4, 7)
     if abs(px[PELVIS] - x) > 0.38 or abs(py[PELVIS] - y) > 0.38 then find(chr, PELVIS, x, y, 1.6, 8) end
     for i = 2, #TORSO do
@@ -334,6 +335,113 @@ local function measure(chr, part, side, attacker)
     return true
 end
 
+---------------------------------------------------------------- the mod Real Limbs
+
+-- With Real Limbs another physics moves the body, and the game knows nothing of it. Its API tells where a part is, height included. It may be
+-- missing, switched off, an older one or changed: then the bones are asked as always.
+local limbFailures = 0
+local function limb3(chr, part)
+    local ask = RealLimbs_partPos
+    if not ask or limbFailures >= 5 then return nil end
+    local ok, x, y, z = pcall(ask, chr, part)
+    if not ok then
+        limbFailures = limbFailures + 1
+        return nil
+    end
+    if type(x) == "number" and type(y) == "number" and type(z) == "number" then return x, y, z end
+    return nil
+end
+
+local LIMB = { head = "head", neck = "neck", chest = "chest", belly = "gut" }
+
+---------------------------------------------------------------- does it still move?
+
+-- Hips, head, ankles and elbows: when none of them moves any more the body lies still. What the game says about the place of a character
+-- does not tell: it stays behind while the physics carries the body away.
+local WATCHED = { PELVIS, HEAD, 22, 26, 9, 15 }
+local PARTS = { "pelvis", "head", "footL", "footR", "forearmL", "forearmR" }
+local NEAR = 0.045          -- tiles
+
+local function keep(m, i, x, y, z)
+    local k = m[i]
+    if not k then
+        k = {}
+        m[i] = k
+    end
+    k.x, k.y, k.z = x, y, z
+end
+
+-- Where the hips are, wherever the physics has carried them.
+local function findHips(chr, m)
+    local x, y = m.x or chr:getX(), m.y or chr:getY()
+    local reach, steps = 0.4, 7
+    for try = 1, 3 do
+        find(chr, PELVIS, x, y, reach, steps)
+        if abs(px[PELVIS] - x) < reach * 0.95 and abs(py[PELVIS] - y) < reach * 0.95 then return end
+        if try == 1 then x, y, reach, steps = chr:getX(), chr:getY(), 1.6, 8 else reach, steps = 8, 11 end
+    end
+end
+
+-- One question for each bone that has stayed where it was. Only what has moved is looked for again: two bones at a time while the body flies or slides, all of
+-- them when its hips are still where they were, so that it is known at once when it has stopped.
+local function look(chr, m)
+    local moved, searched, most = false, 0, 2
+    for i = 1, #WATCHED do
+        local bone, k, near = WATCHED[i], m[i], false
+        if k then
+            gauge:setX(k.x)
+            gauge:setY(k.y)
+            Body.asked = Body.asked + 1
+            near = gauge:DoSwingCollisionBoneCheck(chr, bone, NEAR) == true
+        end
+        if near and i == 1 then most = #WATCHED end
+        if not near then
+            moved = true
+            if searched < most then
+                searched = searched + 1
+                if i == 1 then findHips(chr, m) else find(chr, bone, m[1].x, m[1].y, 1.3, 8) end
+                keep(m, i, px[bone], py[bone])
+            end
+        end
+    end
+    m.x, m.y = m[1].x, m[1].y
+    return moved
+end
+
+-- True if a body has moved since the last time it was asked about. m: what is remembered about it. Sets m.x, m.y: where its hips are now, and m.z: how
+-- high, in floor levels, or nil if that is not known.
+function Body.moved(chr, m)
+    local x, y, z = limb3(chr, "pelvis")
+    if x then
+        local moved = false
+        for i = 1, #PARTS do
+            local ax, ay, az = limb3(chr, PARTS[i])
+            local k = m[i]
+            if ax and (not k or not k.z or abs(ax - k.x) > NEAR or abs(ay - k.y) > NEAR or abs(az - k.z) > 0.03) then
+                moved = true
+                keep(m, i, ax, ay, az)
+            end
+        end
+        m.x, m.y, m.z = x, y, z
+        return moved
+    end
+    m.z = nil
+    if failures < 5 and Body.asked < MOST_ASKED and chr:hasAnimationPlayer() and not chr:isAnimal() then
+        if not gauge then gauge = getFakeAttacker() end
+        local gx, gy = gauge:getX(), gauge:getY()
+        local ok, moved = pcall(look, chr, m)
+        gauge:setX(gx)
+        gauge:setY(gy)
+        if ok then return moved end
+        failures = failures + 1
+    end
+    -- no bones to ask for
+    local cx, cy = chr:getX(), chr:getY()
+    local moved = not m.cx or abs(cx - m.cx) + abs(cy - m.cy) > 0.02
+    m.cx, m.cy, m.x, m.y = cx, cy, cx, cy
+    return moved
+end
+
 -- By the pose alone: animals, bodies without a model, or if the bones cannot be asked for.
 local function byPose(chr, part)
     if not part or part == "aim" then part = "chest" end
@@ -365,7 +473,7 @@ end
 
 -- A head or an arm can stick through a wall in the picture; its blood stays on the side of the body.
 function Body.onItsSide(chr, x, y, z)
-    local cx, cy, cz = chr:getX(), chr:getY(), chr:getZ()
+    local cx, cy, cz = hintX or chr:getX(), hintY or chr:getY(), chr:getZ()
     local dx, dy, far = RB.normalize(x - cx, y - cy)
     if far < 0.05 then return x, y end
     local free = RB.Path.free(RB.tile(floor(cx), floor(cy), floor(cz + 0.01)), cx, cy, max(z, cz + 0.05), dx, dy, far + 0.06)
@@ -376,7 +484,9 @@ end
 
 -- The point of a part of the body: "head", "neck", "chest", "belly", "arm", "legs", or "aim" for whatever the attacker aims at. side: "L", "R" or nil.
 -- Returns a table with x, y, z (world), part, pose, bone (nil if it was guessed by the pose), ragdoll, low (at the floor).
-function Body.point(chr, part, side, attacker)
+-- hx, hy: where the hips are, if that is known already (Body.moved).
+function Body.point(chr, part, side, attacker, hx, hy)
+    hintX, hintY = hx, hy
     point.pose, point.ragdoll, point.bone, point.why = poseOf(chr), Body.isRagdoll(chr), nil, nil
     local pose = point.pose
     local why = nil
@@ -388,10 +498,14 @@ function Body.point(chr, part, side, attacker)
     if why then
         point.pose, point.why = pose, why
         byPose(chr, part)
+    elseif LIMB[point.part] then
+        local _, _, z = limb3(chr, LIMB[point.part])
+        if z and abs(z - chr:getZ()) < 1.2 then point.z = max(0.02, z - chr:getZ()) end
     end
     point.low = point.z < 0.19
     point.z = point.z + chr:getZ()
     point.x, point.y = Body.onItsSide(chr, point.x, point.y, point.z)
+    hintX, hintY = nil, nil
     return point
 end
 
@@ -405,11 +519,33 @@ function Body.lengths()
 end
 
 -- The game makes its stand-in zombie when it is first asked for; that must not happen in the frame of a shot.
-function Body.preload() gauge = getFakeAttacker() end
+function Body.preload()
+    gauge = getFakeAttacker()
+    -- for the log: how bodies fall in this game
+    local core, limbs = getCore(), "no"
+    local physics = core.getOptionUsePhysicsHitReaction and core:getOptionUsePhysicsHitReaction()
+    if RealLimbs_on then
+        local ok, on = pcall(RealLimbs_on)
+        limbs = ok and on == true and "on" or "off"
+    end
+    print("[RB] bodies: ragdoll of the game " .. (physics and "on" or "off") .. ", RealLimbs " .. limbs)
+end
 
 function Body.reset()
-    gauge, failures = nil, 0
+    gauge, failures, limbFailures = nil, 0, 0
     Body.asked = 0
+end
+
+-- True if the body has lost its head or a limb. Only Real Limbs knows that (its own cuts and those of the mods it knows); without it nothing is ever cut off.
+local LOST = { "head", "leftArm", "rightArm", "leftForearm", "rightForearm", "leftHand", "rightHand", "leftLeg", "rightLeg", "leftShin", "rightShin", "leftFoot", "rightFoot" }
+function Body.severed(chr)
+    if not chr or not RealLimbs_isMissing then return false end
+    for i = 1, #LOST do
+        local fine, gone = pcall(RealLimbs_isMissing, chr, LOST[i])
+        if not fine then return false end
+        if gone == true then return true end
+    end
+    return false
 end
 
 return Body

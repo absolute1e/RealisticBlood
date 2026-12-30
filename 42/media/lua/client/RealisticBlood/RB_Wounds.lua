@@ -19,7 +19,10 @@ local BLEED = {
     chop    = { flow = 1, fade = 3, drip = 20 },
     bullet  = { flow = 1.3, fade = 4, drip = 25 },
     shotgun = { flow = 1.8, fade = 4, drip = 25 },
+    blunt   = { flow = 0.5, fade = 2, drip = 4 },       -- a few drops by the feet
 }
+-- Something blunt breaks the skin little by little: how much blood the first blow to a place gives, the second and so on, and the last one to the head.
+local BLOWS, LAST_BLOW = { 0.4, 0.6, 0.75, 0.85 }, 1.35
 local FALL_TIME = 0.7   -- seconds a killed body takes to go down
 local MAX_WOUNDS_PER_BODY = 4
 local MAX_WOUNDS = 60
@@ -126,6 +129,16 @@ end
 local function openWound(chr, kind, h, scale)
     local bleed = BLEED[kind]
     if not bleed then return end
+    if kind == "blunt" then
+        -- the next blow opens the same wound further
+        for i = 1, #wounds do
+            local w = wounds[i]
+            if w.chr == chr and w.blunt and w.part == h.at.part and not w.diedAt then
+                w.flow, w.age = bleed.flow * scale, 0
+                return
+            end
+        end
+    end
     local onBody, oldest = 0, nil
     for i = 1, #wounds do
         if wounds[i].chr == chr then
@@ -139,7 +152,7 @@ local function openWound(chr, kind, h, scale)
     local out = (kind == "bullet" or kind == "shotgun") and 1 or -1
     local w = {
         chr = chr, part = h.at.part, hand = h.hand, side = atan2(h.fy * out, h.fx * out) - chr:getAnimAngleRadians(),
-        flow = bleed.flow * scale, fade = bleed.fade, drip = bleed.drip, age = 0, owed = 0,
+        flow = bleed.flow * scale, fade = bleed.fade, drip = bleed.drip, age = 0, owed = 0, blunt = kind == "blunt",
     }
     fasten(w, h.at, 0.14)
     wounds[#wounds + 1] = w
@@ -171,6 +184,8 @@ local function updateWound(w, dt)
     end
     if w.age > w.drip or not chr:getCurrentSquare() then return false end
     local rate = w.flow * exp(-w.age / w.fade)
+    -- while the body goes down it sprinkles once more
+    if w.blunt and w.diedAt then rate = max(rate, 0.6) end
     -- The stream pulses while it is strong.
     local pulse = rate > 0.5 and (0.6 + 0.8 * max(0, sin(w.age * 7.5))) or 1
     w.owed = w.owed + max(rate * pulse, 0.07) * dt * RB.flowAmount()
@@ -182,7 +197,7 @@ local function updateWound(w, dt)
         w.owed, w.stains = 0, (w.stains or 0) + 1
         if w.stains <= MOST_STAINS then
             x, y = Body.onItsSide(chr, x + RB.bell() * 0.12, y + RB.bell() * 0.12, z)
-            RB.Drops.mark(x, y, floor(z), RB.rnd(0.6, 1))
+            if w.blunt then RB.Drops.dab(x, y, floor(z)) else RB.Drops.mark(x, y, floor(z), RB.rnd(0.6, 1)) end
         end
         return true
     end
@@ -194,8 +209,14 @@ local function updateWound(w, dt)
     for _ = 1, n do
         local v = push * RB.rnd(0.5, 1.1)
         local side = a + RB.bell() * 0.3
-        RB.Drops.add(x, y, z + RB.rnd(-0.03, 0.01), cos(side) * v, sin(side) * v, RB.rnd(-0.3, 0.15) * push,
+        if w.blunt then
+            -- here and there, not one after the other on a line
+            side, v = a + RB.bell() * 2.2, RB.rnd(0.05, 0.75)
+            if RB.Path.free(RB.tile(floor(x), floor(y), floor(chr:getZ() + 0.01)), x, y, z, cos(side), sin(side), 0.5) < 0.5 then v = 0.03 end
+        end
+        local p = RB.Drops.add(x, y, z + RB.rnd(-0.03, 0.01), cos(side) * v, sin(side) * v, RB.rnd(-0.3, 0.15) * push,
             RB.rnd(0.65, 1.1), DROP_VOLUME, "drip")
+        if p and w.blunt then p.dab = "few" end
     end
     RB.Drops.source = nil
     return true
@@ -206,6 +227,36 @@ local function closeWounds(chr)
     for i = 1, #wounds do
         if wounds[i].chr == chr then wounds[i].diedAt = RB.now end
     end
+end
+
+---------------------------------------------------------------- how fast a body bleeds out
+
+-- Seconds the puddle takes longer than others, by what opened the wound: least and most. What is not here takes the usual time.
+local MORE = {
+    blast = { -4, -2 }, neck = { -4, -2 }, severed = { -4, -2 }, shotgun = { -4, -2 }, rifle = { -4, -2 }, chop = { -2, -1 }, slash = { -2, -1 },
+    blunt = { 2, 4 }, stomp = { 2, 4 },
+}
+local BY_CHANCE = 1        -- and so much more or less for each body
+local TORN = 0.4           -- of its range: so close to an explosion a body is torn apart
+
+-- What kind of wound a blow makes, for the time.
+local function classOf(kind, part, weapon)
+    if (kind == "slash" or kind == "chop") and part == "neck" then return "neck" end
+    -- rifles need both hands
+    if kind == "bullet" and weapon:isRequiresEquippedBothHands() then return "rifle" end
+    if kind == "blunt" and not (weapon:isOfWeaponCategory(WeaponCategory.BLUNT) or weapon:isOfWeaponCategory(WeaponCategory.SMALL_BLUNT) or weapon:isOfWeaponCategory(WeaponCategory.UNARMED)) then return "other" end
+    return kind
+end
+
+-- The heavier of two wounds: the one that bleeds out sooner.
+local function heavier(a, b)
+    if not a or not b then return a or b end
+    return (MORE[b] and MORE[b][1] or 0) < (MORE[a] and MORE[a][1] or 0) and b or a
+end
+
+local function pickMore(class)
+    local m = MORE[class]
+    return (m and RB.rnd(m[1], m[2]) or 0) + RB.rnd(-BY_CHANCE, BY_CHANCE)
 end
 
 ---------------------------------------------------------------- hits
@@ -252,6 +303,10 @@ local function locate(h)
     end
 end
 
+local function nearness(h, count)
+    return max(0, min(1, 0.7 * min(1, (count - 1) / (max(2, h.pellets) * 0.6)) + 0.3 * (1.25 - h.distance / 7)))
+end
+
 local function answer(h, share)
     local target, kind, zone, at = h.target, h.kind, h.zone, h.at
     local x, y, z = at.x, at.y, at.z
@@ -260,16 +315,19 @@ local function answer(h, share)
     -- Shot or struck from above: at the floor the blood goes along it.
     if at.low then up0, up1 = 0, 0.22 end
     -- how much of a shotgun's load hit: a few pellets from afar, most of them from close by
-    h.near = 0
+    h.near, h.near1, h.near2 = 0, nil, nil
     if kind == "shotgun" then
-        local all = max(2, h.pellets)
-        h.near = max(0, min(1, 0.7 * min(1, (h.count - 1) / (all * 0.6)) + 0.3 * (1.25 - h.distance / 7)))
+        h.near = nearness(h, h.count)
+        -- The pellets up to the deadly one and those after it: such a shot gives the blood of both parts, but in one burst.
+        if h.first and h.count > h.first then h.near1, h.near2 = nearness(h, h.first), nearness(h, h.count - h.first) end
     end
     h.side, h.tile, h.chr, h.share = side, tile, target, share
+    h.much = nil
+    if kind == "blunt" then h.much = BLOWS[min(#BLOWS, h.before + 1)] * (h.last and zone == "head" and LAST_BLOW or 1) end
     RB.Drops.source = target
     RB.Effects.hit(kind == "stomp" and "blunt" or kind, x, y, z, dx, dy, up0, up1, h)
     RB.Drops.source = nil
-    openWound(target, kind, h, zone == "head" and 1.2 or 1)
+    openWound(target, kind, h, (zone == "head" and 1.2 or 1) * (h.near1 and 2 or 1) * (h.much or 1))
     target:playBloodSplatterSound()
 end
 
@@ -284,7 +342,7 @@ function Wounds.answerHits()
     local share = n == 1 and 1 or max(0.4, 1.4 / n)
     for i = 1, n do
         answer(pending[i], share)
-        pending[i].target, pending[i].chr, pending[i].attacker = nil, nil, nil
+        pending[i].target, pending[i].chr, pending[i].attacker, pending[i].death = nil, nil, nil, nil
     end
     if started then
         local pellets = 0
@@ -304,6 +362,8 @@ function Wounds.onHit(attacker, target, weapon)
         if h.zone ~= "head" and hitPart(h.kind, target, h.reaction, h.lying) == "head" then
             h.part, h.hand = "head", nil
             locate(h)
+            -- the puddle comes from the same wound
+            if h.death then h.death.part, h.death.hand = h.part, nil end
         end
         return
     end
@@ -331,7 +391,7 @@ function Wounds.onHit(attacker, target, weapon)
             pending[waitingHits] = h
         end
         h.target, h.kind, h.part, h.hand, h.reaction, h.lying, h.power = target, kind, part, hand, reaction, lying, power
-        h.attacker = attacker
+        h.attacker, h.first, h.death, h.last, h.before = attacker, nil, nil, false, 0
         h.fx, h.fy, h.distance, h.count, h.pellets = fx, fy, distance, 1, weapon:getProjectileCount()
         h.weapon = RB.Meter.on and weapon:getFullType() or nil
         locate(h)
@@ -341,13 +401,17 @@ function Wounds.onHit(attacker, target, weapon)
         local dx, dy = momentum(kind, reaction, fx, fy)
         local last = lastHits[target]
         if last and RB.now - last.at >= 15 then last = nil end
+        -- blows with something blunt to the same part before this one
+        local struck = kind == "blunt" and last and last.struckAt == (h and h.part) and last.struck or 0
+        if h then h.before = struck end
         -- of several wounds the strongest one is where the puddle comes from
         local rank = (RANK[kind] or 1) + (zone == "head" and 0.5 or 0)
         local worst = last and last.worst
         if not worst or rank >= worst.rank then worst = { rank = rank, kind = kind, part = h and h.part or zone, hand = h and h.hand } end
         lastHits[target] = {
             worst = worst, count = (last and last.count or 0) + 1, at = RB.now, kind = kind, zone = zone, dx = dx, dy = dy, lying = lying,
-            crushed = breaksSkull(kind, zone, lying, attacker, weapon),
+            struck = kind == "blunt" and struck + 1 or 0, struckAt = h and h.part,
+            crushed = breaksSkull(kind, zone, lying, attacker, weapon), class = heavier(last and last.class, classOf(kind, h and h.part or zone, weapon)),
         }
     end
 end
@@ -373,7 +437,7 @@ local function vehicleNear(zombie)
     return nil
 end
 
--- An explosion that killed it: the way from there.
+-- An explosion that killed it: the way from there, and whether it was close to the middle.
 local function blastNear(zombie)
     for i = #blasts, 1, -1 do
         local b = blasts[i]
@@ -381,7 +445,7 @@ local function blastNear(zombie)
             local dx, dy, distance = RB.normalize(zombie:getX() - b.x, zombie:getY() - b.y)
             if distance < b.range + 1 then
                 if distance == 0 then dx = 1 end
-                return dx, dy
+                return dx, dy, distance < b.range * TORN
             end
         end
     end
@@ -400,34 +464,35 @@ end
 -- Decides from the way it died whether a body bleeds out and how much.
 local function judge(zombie)
     if zombie:isSkeleton() then return nil end
-    local bx, by = blastNear(zombie)
-    if bx then return { cause = "blast", zone = "chest", size = POOL_SIZE.blast, dx = bx, dy = by } end
+    local bx, by, torn = blastNear(zombie)
+    if bx then return { cause = "blast", zone = "chest", size = POOL_SIZE.blast, dx = bx, dy = by, class = torn and "blast" or "other" } end
     if zombie:isOnFire() then return nil end
     local hit = lastHits[zombie]
     if hit and RB.now - hit.at < 4 then
         if hit.crushed then
-            return { cause = "crushed", zone = "head", size = POOL_SIZE.crushed, dx = hit.dx, dy = hit.dy, lying = hit.lying }
+            return { cause = "crushed", zone = "head", size = POOL_SIZE.crushed, dx = hit.dx, dy = hit.dy, lying = hit.lying,
+                blunt = hit.kind == "blunt" or hit.kind == "stomp", class = hit.class }
         end
         local size = POOL_SIZE[hit.kind]
         if size then
             if hit.count >= HEAVY_HITS then size = POOL_SIZE.heavy end
-            return { cause = hit.kind, zone = hit.zone, size = size }
+            return { cause = hit.kind, zone = hit.zone, size = size, class = hit.class }
         end
         -- Beaten to death, but it bled from an earlier wound already.
-        if hit.worst and POOL_SIZE[hit.worst.kind] then return { cause = hit.worst.kind, zone = hit.zone, size = POOL_SIZE[hit.worst.kind] } end
+        if hit.worst and POOL_SIZE[hit.worst.kind] then return { cause = hit.worst.kind, zone = hit.zone, size = POOL_SIZE[hit.worst.kind], class = hit.class } end
         -- Beaten to death with the skull intact: the bleeding stays inside, at most a little from the nose.
         if hit.zone == "head" and RB.chance(0.3) then
-            return { cause = "blunt", zone = "head", size = POOL_SIZE.nose }
+            return { cause = "blunt", zone = "head", size = POOL_SIZE.nose, class = hit.class }
         end
         return nil
     end
     local vx, vy = vehicleNear(zombie)
     if vx then
         return { cause = "vehicle", zone = RB.chance(0.5) and "head" or "chest", size = POOL_SIZE.vehicle,
-            dx = vx, dy = vy }
+            dx = vx, dy = vy, class = "vehicle" }
     end
     if zombie:isKilledByFall() then
-        return { cause = "fall", zone = "head", size = POOL_SIZE.fall }
+        return { cause = "fall", zone = "head", size = POOL_SIZE.fall, class = "fall" }
     end
     return nil
 end
@@ -438,20 +503,23 @@ function Wounds.onDeath(zombie)
     if not RB.enabled() then return end
     -- The game also calls it a death when one begins to play dead, and when a corpse that was carried is put down.
     if zombie.isFakeDead and zombie:isFakeDead() or zombie.isReanimatedForGrappleOnly and zombie:isReanimatedForGrappleOnly() then return end
-    local worst = lastHits[zombie] and lastHits[zombie].worst
+    local last = lastHits[zombie]
+    local worst = last and last.worst
     local death = judge(zombie)
     lastHits[zombie] = nil
     closeWounds(zombie)
     if not death then return end
     RB.hideVanilla(12)
     if death.size ~= POOL_SIZE.nose and not zombie:isAnimal() then soakClothes(zombie, death.zone) end
-    -- The blow that killed it is answered first.
-    Wounds.answerHits()
+    -- The blow that killed it is not answered yet: the game reports the other pellets of the same shot only after the death, and all of them
+    -- are one hit. They are answered together with the next tick.
+    local blow = sameBlow(zombie)
+    if blow then blow.first, blow.last = blow.count, true end
     RB.Drops.source = zombie
     local tile = RB.tile(floor(zombie:getX()), floor(zombie:getY()), floor(zombie:getZ() + 0.01))
     if death.cause == "crushed" then
         local p = Body.point(zombie, "head", nil, nil)
-        RB.Effects.crush(tile, p.x, p.y, p.z, death.dx, death.dy, p.low)
+        RB.Effects.crush(tile, p.x, p.y, p.z, death.dx, death.dy, p.low, death.blunt)
     elseif death.cause == "vehicle" then
         RB.Effects.run(tile, zombie:getX(), zombie:getY(), zombie:getZ() + 0.35, death.dx, death.dy)
     elseif death.cause == "blast" then
@@ -461,7 +529,13 @@ function Wounds.onDeath(zombie)
     RB.Drops.source = nil
     -- A broken skull bleeds more than anything else.
     if death.cause == "crushed" or not worst or death.cause == "blast" or death.cause == "vehicle" then death.part = death.zone
-    else death.part, death.hand = worst.part, worst.hand end
+    else
+        death.part, death.hand = worst.part, worst.hand
+        if blow then blow.death = death end
+    end
+    -- wounds of the last seconds count, whatever it died of in the end
+    death.class = heavier(death.class, last and RB.now - last.at < 4 and last.class) or "other"
+    death.more = pickMore(death.class)
     Corpses.died(zombie, death)
 end
 

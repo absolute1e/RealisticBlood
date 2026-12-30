@@ -7,11 +7,15 @@ local Meter = RB.Meter
 local min = math.min
 
 local rainTimer = 0
+local warm = false
 
 local function onTick()
+    -- not while the first blood is flying
+    if warm and #RB.Drops.air() == 0 then warm = RB.Floor.warm() end
     local seconds = min(getGameTime():getMultipliedSecondsSinceLastUpdate(), 5)
     if seconds <= 0 then return end
     Meter.start()
+    RB.beginFrame()
     RB.now = RB.now + seconds
     RB.updateVanilla(seconds)
     rainTimer = rainTimer + seconds
@@ -67,7 +71,10 @@ end
 Events.OnTick.Add(onTick)
 Events.OnTickEvenPaused.Add(onTickEvenPaused)
 Events.OnWeaponSwing.Add(onSwing)
-Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon) RB.Wounds.onHit(attacker, target, weapon) end)
+Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon)
+    RB.quietWeapon(weapon)
+    RB.Wounds.onHit(attacker, target, weapon)
+end)
 Events.OnThrowableExplode.Add(function(trap, square) RB.Wounds.onExplosion(trap, square) end)
 Events.OnZombieDead.Add(function(zombie) RB.Wounds.onDeath(zombie) end)
 Events.OnDeadBodySpawn.Add(function(body) RB.Corpses.onBody(body) end)
@@ -83,8 +90,10 @@ Events.OnGameStart.Add(function()
     reset()
     RB.Shapes.preload()
     RB.Floor.preload()
+    RB.Pools.preload()
     RB.Body.preload()
     RB.Floor.expectLoading()
+    warm = true
     RB.recoverVanilla()
     RB.Save.read()
 end)

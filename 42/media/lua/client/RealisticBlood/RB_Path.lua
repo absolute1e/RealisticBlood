@@ -19,7 +19,7 @@ local LONGEST = 3         -- seconds
 --   "floor", "water"   on the ground
 --   "top"              on furniture, at height z
 --   "face"             on a side that can be seen: axis 1 looks east (x is fixed), axis 2 south (y is fixed). bottom, top, from, to:
---                      ends of the surface. wall, rough. drip: blood falls off at the bottom, hang: it stops there. small: a post or wire.
+--                      ends of the surface. thing: the side of furniture. wall, rough. drip: blood falls off at the bottom, hang: it stops there. small: a post or wire.
 --   "back"             on a side turned away from the camera
 --   "person", "vehicle"   who
 --   "gone"             nowhere
@@ -66,19 +66,22 @@ local function cross(r, tile, other, axis, back, x, y, z, solidOnly)
     if edge.hole == "open" and RB.inHole(edge, along, h) then return nil end
     if not back then return "back" end
     local from, to, bottom, hang = nil, nil, tile.z, false
+    local top = edge.top < 1 and tile.z + edge.top or tile.z + 0.97
     if edge.wall then
         local start = axis == 1 and tile.y or tile.x
         from, to = start, start + 1
         if goesOn(tile, axis == 1 and 0 or -1, axis == 1 and -1 or 0, axis) then from = start - 1 end
         if goesOn(tile, axis == 1 and 0 or 1, axis == 1 and 1 or 0, axis) then to = start + 2 end
-        -- Over an empty window blood ends at its upper frame.
-        if edge.hole == "open" and h >= RB.HOLE_HIGH and along > 0.12 and along < 0.88 then
-            bottom, hang = tile.z + RB.HOLE_HIGH + 0.02, true
-        elseif edge.hole == "open" and h > 0.25 then
-            if along <= 0.18 then to = start + 0.18 elseif along >= 0.82 then from = start + 0.82 end
+        -- Around an empty window blood ends at its frame: over it, under it and beside it.
+        if edge.hole == "open" then
+            local over = along > 0.12 and along < 0.88
+            if over and h >= RB.HOLE_HIGH then bottom, hang = tile.z + RB.HOLE_HIGH + 0.02, true
+            elseif over and h <= RB.HOLE_LOW then top = tile.z + RB.HOLE_LOW
+            elseif along <= 0.18 then to = start + 0.18
+            elseif along >= 0.82 then from = start + 0.82 end
         end
     end
-    surface(r, axis, bottom, edge.top < 1 and tile.z + edge.top or tile.z + 0.97, from, to, edge.wall == true, tile.outside or not edge.wall, false, hang, false)
+    surface(r, axis, bottom, top, from, to, edge.wall == true, tile.outside or not edge.wall, false, hang, false)
     r.x, r.y = axis == 1 and tile.x + 0.03 or x, axis == 1 and y or tile.y + 0.03
     return "face"
 end
@@ -104,13 +107,19 @@ local function box(r, tile, b, x, y, z, vx, vy, vz, t0, t1)
     local h = z + vz * a0 - FALL * a0 * a0
     if h >= top then
         local land = (vz + sqrt(max(0, vz * vz + 4 * FALL * (z - top)))) / (2 * FALL)
-        if land < a1 then return stop(r, "top", land, x + vx * land, y + vy * land, top, tile) end
+        if land < a1 then
+            local lx, ly = x + vx * land, y + vy * land
+            -- past the edge of a round table, or into the corner of a counter
+            if b.on and not RB.isTop(lx, ly, tile.z, b.top) then return nil end
+            return stop(r, "top", land, lx, ly, top, tile)
+        end
         return nil
     end
     if side == 0 or (b.low > 0 and h < low) then return nil end
     local ex, ey = x + vx * a0, y + vy * a0
     local back
     if side == 1 then back = vx < 0 else back = vy < 0 end
+    r.thing = b.on ~= nil
     surface(r, side, tile.z + max(0, b.low), top, side == 1 and y0 or x0, side == 1 and y1 or x1, false, b.rough == true, b.low > 0, false, false)
     return stop(r, back and "face" or "back", a0, side == 1 and x1 or ex, side == 1 and ey or y1, h, tile)
 end
@@ -139,7 +148,7 @@ end
 -- Follows blood that starts at (x, y, z) on the tile home with a speed in tiles and levels a second.
 -- source: whom it comes from. solidOnly: leaves out people, vehicles, furniture and see-through fences. Fills r and returns it.
 function Path.trace(r, home, x, y, z, vx, vy, vz, source, solidOnly)
-    r.who, r.small = nil, false
+    r.who, r.small, r.thing = nil, false, false
     local tile, t = home, 0
     local stepX, stepY = vx > 0 and 1 or -1, vy > 0 and 1 or -1
     for _ = 1, 40 do
@@ -160,7 +169,7 @@ function Path.trace(r, home, x, y, z, vx, vy, vz, source, solidOnly)
         end
         local te = min(tn, tf)
         if not solidOnly then
-            if tile.box and tile ~= home and box(r, tile, tile.box, x, y, z, vx, vy, vz, t, te) then return r end
+            if tile.box and (tile ~= home or tile.box.on) and box(r, tile, tile.box, x, y, z, vx, vy, vz, t, te) then return r end
             RB.occupants(tile)
             if tile.people and person(r, tile, x, y, z, vx, vy, vz, t, te, source) then return r end
             if tile.vehicle then
